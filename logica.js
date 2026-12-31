@@ -52,6 +52,12 @@
     return [...m.values()].sort((a, b) => b.itens - a.itens || a.soma - b.soma);
   };
 
+  // Soma o último preço pago de cada item da lista.
+  const estimar = (compras, lista) => {
+    const ps = lista.map(p => historico(compras, p)[0]).filter(Boolean);
+    return { soma: ps.reduce((t, h) => t + h.preco, 0), sem: lista.length - ps.length };
+  };
+
   const produtos = compras => {
     const r = [];
     for (const c of [...compras].sort((a, b) => b.data - a.data))
@@ -132,6 +138,6 @@
     };
   };
 
-  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia };
+  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia };
   if (typeof module !== 'undefined') module.exports = L; else raiz.L = L;
 })(this);

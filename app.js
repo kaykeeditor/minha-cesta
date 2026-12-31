@@ -68,26 +68,30 @@ const comparar = i => {
   if (!d) return `<small>Mesmo preço da última vez (${onde})</small>`;
   return `<small class="${d > 0 ? 'sobe' : 'desce'}">${L.reais(Math.abs(d))} mais ${d > 0 ? 'caro' : 'barato'} que ${onde}</small>`;
 };
+const linhaLista = ({ i, n }) => `<li class="${i.ok ? 'ok' : ''}"><input type="checkbox" data-a="marcar" data-n="${n}" aria-label="Já peguei ${esc(i.nome)}" ${i.ok ? 'checked' : ''}>
+        <button class="nome" data-a="pegar" data-n="${n}">${esc(i.nome)}<small>${i.ok ? 'Já peguei' : 'Toque para anotar o preço'}</small></button>
+        <button class="link" data-a="tirar" data-n="${n}" aria-label="Tirar ${esc(i.nome)}">Tirar</button></li>`;
 const telas = {
   lista() {
-    const falta = S.lista.filter(i => !i.ok), onde = L.listaPorMercado(S.compras, falta);
+    const falta = S.lista.filter(i => !i.ok), pegos = S.lista.map((i, n) => ({ i, n })).filter(x => x.i.ok), est = L.estimar(S.compras, falta), onde = L.listaPorMercado(S.compras, falta);
     const acaba = L.acabando(S.compras, Date.now()).filter(p => !S.lista.some(i => L.mesmo(i, p)));
     return `<h1>Lista de compras</h1>
       <form id="novo" class="junto"><input name="nome" maxlength="120" aria-label="Item para a lista" placeholder="Ex.: arroz, café, sabão" autocomplete="off" required><button class="forte">Pôr</button></form>
-      ${S.lista.length ? `${S.ordem.map(s => [s, S.lista.map((i, n) => ({ i, n })).filter(x => L.setor(x.i.nome, S.setores) === s)]).filter(([, xs]) => xs.length).map(([s, xs]) => `<h2>${s}</h2><ul>${xs.map(({ i, n }) => `<li class="${i.ok ? 'ok' : ''}"><input type="checkbox" data-a="marcar" data-n="${n}" aria-label="Já peguei ${esc(i.nome)}" ${i.ok ? 'checked' : ''}>
-        <button class="nome" data-a="pegar" data-n="${n}">${esc(i.nome)}<small>${i.ok ? 'Já peguei' : 'Toque para anotar o preço'}</small></button>
-        <button class="link" data-a="tirar" data-n="${n}" aria-label="Tirar ${esc(i.nome)}">Tirar</button></li>`).join('')}</ul>`).join('')}
+      ${S.lista.length ? `${S.ordem.map(s => [s, S.lista.map((i, n) => ({ i, n })).filter(x => !x.i.ok && L.setor(x.i.nome, S.setores) === s)]).filter(([, xs]) => xs.length).map(([s, xs]) => `<h2>${s}</h2><ul>${xs.map(linhaLista).join('')}</ul>`).join('')}
+      ${pegos.length ? `<details><summary>Já peguei (${pegos.length})</summary><ul>${pegos.map(linhaLista).join('')}</ul><div class="par"><button data-a="limparPegos">Tirar da lista o que já peguei</button></div></details>` : ''}
+      ${falta.length > est.sem ? `<p class="estima">Pelos seus últimos preços, o que falta dá <b>${L.reais(est.soma)}</b>${est.sem ? `, sem contar ${est.sem} ${est.sem === 1 ? 'item' : 'itens'} sem preço` : ''}.</p>` : ''}
       <div class="par"><button data-a="ordenar">Ordem dos setores</button><button data-a="mandarLista">Mandar a lista</button></div>` : '<p class="vazio">A lista está vazia. Escreva o que falta em casa.</p>'}
       ${acaba.length ? `<h2>Talvez esteja acabando</h2><ul>${acaba.map(p => `<li><span class="nome">${esc(p.nome)}</span><button data-a="repor" data-nome="${esc(p.nome)}" data-ean="${p.ean}">Pôr na lista</button></li>`).join('')}</ul>` : ''}
       ${onde.length ? `<h2>Quanto a lista daria</h2><p>Pelos últimos preços que você pagou.</p><ul>${onde.map(m => `<li><span class="nome">${esc(m.mercado)}<small>${m.itens} de ${falta.length} itens com preço</small></span><b>${L.reais(m.soma)}</b></li>`).join('')}</ul>` : ''}`;
   },
   carrinho() {
-    const t = L.total(S.carrinho), passou = S.limite && t > S.limite;
+    const t = L.total(S.carrinho), passou = S.limite && t > S.limite, tem = S.lista.length, pegos = S.lista.filter(i => i.ok).length;
     return `<h1>Carrinho</h1>
       <div class="visor ${passou ? 'passou' : ''}"><p>${esc(S.mercado || 'Mercado não escolhido')}</p><div class="total">${L.reais(t)}</div>
       ${S.limite ? `<p>${passou ? `Passou ${L.reais(t - S.limite)} do limite` : `Ainda cabem ${L.reais(S.limite - t)}`}</p><progress max="${S.limite}" value="${Math.min(t, S.limite)}" aria-label="Uso do limite"></progress>` : ''}</div>
       <div class="par"><button class="forte" data-a="ler">Ler código</button><button data-a="digitar">Digitar item</button></div>
       <div class="par"><button data-a="ajustar">Mercado e limite</button><button data-a="compensa">Qual compensa?</button></div>
+      ${tem ? `<button class="rumo" data-aba="lista">${pegos === tem ? 'Você pegou tudo da lista' : `Da lista, ${tem - pegos === 1 ? 'falta 1 item' : `faltam ${tem - pegos} itens`}`}<progress max="${tem}" value="${pegos}" aria-label="Itens da lista já pegos"></progress></button>` : ''}
       ${S.carrinho.length ? `<ul>${S.carrinho.map((i, n) => `<li><button class="nome" data-a="editar" data-n="${n}">${esc(i.nome)}<small>${conta(i)}</small>${comparar(i)}</button><b>${L.reais(L.total([i]))}</b></li>`).join('')}</ul>
       <div class="par"><button class="forte" data-a="fecharCompra">Fechar a compra</button></div>` : '<p class="vazio">Leia o código do primeiro produto ou digite o nome dele.</p>'}`;
   },
@@ -103,12 +107,18 @@ const telas = {
     const cs = L.doMes(S.compras, h.getFullYear(), h.getMonth());
     const antes = soma(L.doMes(S.compras, ant.getFullYear(), ant.getMonth()));
     const falta = S.lista.filter(i => !i.ok).length, n = S.carrinho.length;
+    const meses = new Map();
+    S.compras.map((c, k) => ({ c, n: k })).sort((a, b) => b.c.data - a.c.data).forEach(x => {
+      const m = new Date(x.c.data).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+      meses.set(m, [...(meses.get(m) || []), x]);
+    });
     return `<h1>Minha Cesta</h1>
       <div class="visor"><p>Gastos de ${h.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</p><div class="total">${L.reais(soma(cs))}</div><p>${cs.length} ${cs.length === 1 ? 'compra' : 'compras'}. No mês passado inteiro: ${L.reais(antes)}</p></div>
       ${'standalone' in navigator && !navigator.standalone ? '<div class="dica"><b>Pôr na tela do iPhone</b><p>No Safari, toque em Compartilhar e depois em Adicionar à Tela de Início. Faça isso antes de anotar as compras, porque o app instalado guarda os dados separados do Safari.</p></div>' : ''}
       <div class="par atalhos"><button data-aba="lista"><b>${falta}</b>${falta === 1 ? 'item falta' : 'itens faltam'} na lista</button><button data-aba="carrinho"><b>${n}</b>${n === 1 ? 'item' : 'itens'} no carrinho</button></div>
+      ${n ? `<div class="par"><button class="forte" data-aba="carrinho">Continuar a compra: ${L.reais(L.total(S.carrinho))}</button></div>` : ''}
       <h2>Compras guardadas</h2>
-      ${S.compras.length ? `<ul>${S.compras.map((c, n) => ({ c, n })).sort((a, b) => b.c.data - a.c.data).map(({ c, n }) => `<li><button class="nome" data-a="verCompra" data-n="${n}">${esc(c.mercado)}<small>${dia(c.data)}, ${c.itens.length} ${c.itens.length === 1 ? 'item' : 'itens'}</small></button><b>${L.reais(pago(c))}</b></li>`).join('')}</ul>` : '<p class="vazio">Nenhuma compra fechada ainda.</p>'}
+      ${S.compras.length ? [...meses].map(([m, xs]) => `<p class="mes"><span>${m}</span><span>${L.reais(soma(xs.map(x => x.c)))}</span></p><ul>${xs.map(({ c, n }) => `<li><button class="nome" data-a="verCompra" data-n="${n}">${esc(c.mercado)}<small>${dia(c.data)}, ${c.itens.length} ${c.itens.length === 1 ? 'item' : 'itens'}</small></button><b>${L.reais(pago(c))}</b></li>`).join('')}</ul>`).join('') : '<p class="vazio">Nenhuma compra fechada ainda.</p>'}
       <h2>Cópia de segurança</h2><p>Tudo fica só neste aparelho. Guarde uma cópia antes de trocar de celular. As fotos das etiquetas não entram na cópia e somem depois de 60 dias.</p>
       <div class="par"><button data-a="salvarCopia">Salvar cópia</button><button data-a="abrirCopia">Abrir cópia</button></div><input type="file" id="arquivo" accept=".json,application/json" hidden>`;
   }
@@ -134,6 +144,7 @@ function desenhar() {
   if (mudou) tela.className = nomes.indexOf(aba) < nomes.indexOf(desenhada) ? 'entra volta' : 'entra';
   else if (novoItem) for (const l of tela.querySelectorAll('li')) if (l.querySelector('.nome')?.firstChild.textContent === novoItem) l.classList.add('chegou');
   desenhada = aba; novoItem = null;
+  const q = $('#quantos'); q.textContent = S.carrinho.length || ''; q.ariaLabel = S.carrinho.length ? `${S.carrinho.length} no carrinho` : '';
   $('#abas').style.setProperty('--n', [0, 1, 3, 4][nomes.indexOf(aba)]);
   contar(tela.querySelector('.total'));
   for (const b of document.querySelectorAll('#abas [data-aba]')) b.dataset.aba === aba ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
@@ -247,6 +258,7 @@ Object.assign(acoes, {
   digitar: () => item({}),
   marcar: d => { S.lista[d.n].ok = !S.lista[d.n].ok; guardar(); },
   tirar: d => { S.lista.splice(d.n, 1); guardar(); },
+  limparPegos: () => { S.lista = S.lista.filter(i => !i.ok); guardar(); },
   pegar: d => item({ ...S.lista[d.n], daLista: S.lista[d.n] }),
   repor: d => { S.lista.push({ nome: d.nome, ean: d.ean, ok: false }); guardar(); },
   editar: d => item(S.carrinho[d.n], Number(d.n)),

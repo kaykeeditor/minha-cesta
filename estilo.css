@@ -102,3 +102,9 @@ dialog::backdrop{animation:surge .25s}
 .linha:has(input)>.nome{flex-basis:100%}.linha:has(input){padding-block:12px}
 #abas #leitor{min-width:62px;padding:0;justify-self:center;margin-inline:0}
 #abas #leitor{height:62px;align-self:start}
+#quantos{position:absolute;top:2px;right:8px;min-width:20px;padding:0 5px;border-radius:10px;background:var(--tomate);color:#fff;font-size:12px;line-height:20px}
+#quantos:empty{display:none}
+.rumo{display:block;width:100%;margin-top:12px;padding:12px 16px;text-align:left}
+.estima{margin-top:12px}.estima b{color:var(--tinta)}
+.mes{display:flex;justify-content:space-between;gap:12px;margin-top:14px}.mes+ul{margin-top:6px}
+@media(prefers-color-scheme:dark){#quantos,#abas #leitor{color:#16301f}}
