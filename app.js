@@ -113,6 +113,13 @@ const comparar = i => {
 const linhaLista = ({ i, n }) => `<li class="${i.ok ? 'ok' : ''}"><input type="checkbox" data-a="marcar" data-n="${n}" aria-label="Já peguei ${esc(i.nome)}" ${i.ok ? 'checked' : ''}>
         <button class="nome" data-a="pegar" data-n="${n}">${esc(i.nome)}<small>${i.ok ? 'Já peguei' : 'Toque para anotar o preço'}</small></button>
         <button class="link" data-a="tirar" data-n="${n}" aria-label="Tirar ${esc(i.nome)}">Tirar</button></li>`;
+// Quem está na lista agora: bolinha verde com os dois conectados, amarela sozinho, vermelha sem internet.
+const estado = () => {
+  const n = L.conectados(sinais, Date.now());
+  return contato !== 'certo' ? [contato, ESTADO[contato]] : n ? ['certo', `${n + 1} aparelhos conectados agora`] : ['ligando', 'Só este aparelho conectado agora'];
+};
+const ligacao = () => { if (!S.comp) return ''; const [cor, t] = estado(); return `<button class="junta" data-a="gente"><i class="${cor}"></i>Lista compartilhada<small id="contato">${t}</small></button>`; };
+const vista = () => JSON.stringify([L.somarJuntos(0, S.comp, Date.now()), L.conectados(sinais, Date.now())]);
 const juntos = () => {
   const j = L.somarJuntos(L.total(S.carrinho), S.comp, Date.now());
   return j ? `<div class="juntos"><span>Vocês juntos</span><b>${L.reais(j.soma)}</b><small>Você ${L.reais(j.meu)}${j.outros.map((v, n) => ` + ${j.outros.length > 1 ? `aparelho ${n + 2}` : 'outro aparelho'} ${L.reais(v)}`).join('')}</small></div>` : '';
@@ -122,7 +129,7 @@ const telas = {
     const falta = S.lista.filter(i => !i.ok), pegos = S.lista.map((i, n) => ({ i, n })).filter(x => x.i.ok), est = L.estimar(S.compras, falta), onde = L.listaPorMercado(S.compras, falta);
     const acaba = L.acabando(S.compras, Date.now()).filter(p => !S.lista.some(i => L.mesmo(i, p)));
     return `<h1>Lista de compras</h1>
-      ${S.comp ? `<button class="junta" data-a="gente"><i class="${contato}"></i>Lista compartilhada<small id="contato">${ESTADO[contato]}</small></button>` : ''}${juntos()}
+      ${ligacao()}${juntos()}
       <form id="novo" class="junto"><input name="nome" maxlength="120" aria-label="Item para a lista" placeholder="Ex.: arroz, café, sabão" autocomplete="off" required><button class="forte">Pôr</button></form>
       ${S.lista.length ? `${S.ordem.map(s => [s, S.lista.map((i, n) => ({ i, n })).filter(x => !x.i.ok && L.setor(x.i.nome, S.setores) === s)]).filter(([, xs]) => xs.length).map(([s, xs]) => `<h2>${s}</h2><ul>${xs.map(linhaLista).join('')}</ul>`).join('')}
       ${pegos.length ? `<details><summary>Já peguei (${pegos.length})</summary><ul>${pegos.map(linhaLista).join('')}</ul><div class="par"><button data-a="limparPegos">Tirar da lista o que já peguei</button></div></details>` : ''}
@@ -136,7 +143,7 @@ const telas = {
     const t = L.total(S.carrinho), passou = S.limite && t > S.limite, tem = S.lista.length, pegos = S.lista.filter(i => i.ok).length;
     return `<h1>Carrinho</h1>
       <div class="visor ${passou ? 'passou' : ''}"><p>${esc(S.mercado || 'Mercado não escolhido')}</p><div class="total">${L.reais(t)}</div>
-      ${S.limite ? `<p>${passou ? `Passou ${L.reais(t - S.limite)} do limite` : `Ainda cabem ${L.reais(S.limite - t)}`}</p><progress max="${S.limite}" value="${Math.min(t, S.limite)}" aria-label="Uso do limite"></progress>` : ''}</div>${juntos()}
+      ${S.limite ? `<p>${passou ? `Passou ${L.reais(t - S.limite)} do limite` : `Ainda cabem ${L.reais(S.limite - t)}`}</p><progress max="${S.limite}" value="${Math.min(t, S.limite)}" aria-label="Uso do limite"></progress>` : ''}</div>${ligacao()}${juntos()}
       <div class="par"><button class="forte" data-a="ler">Ler código</button><button data-a="digitar">Digitar item</button></div>
       <div class="par"><button data-a="ajustar">Mercado e limite</button><button data-a="compensa">Qual compensa?</button></div>
       ${tem ? `<button class="rumo" data-aba="lista">${pegos === tem ? 'Você pegou tudo da lista' : `Da lista, ${tem - pegos === 1 ? 'falta 1 item' : `faltam ${tem - pegos} itens`}`}<progress max="${tem}" value="${pegos}" aria-label="Itens da lista já pegos"></progress></button>` : ''}
@@ -361,13 +368,13 @@ const nomesMercado = () => `<datalist id="ms">${mercados().map(m => `<option val
 // ---- lista compartilhada (vão para o servidor só a lista e a soma do carrinho; produtos, preços e gastos ficam aqui)
 const SERVIDOR = 'https://firestore.googleapis.com/v1/projects/minha-cesta-kayke/databases/(default)/documents/listas/';
 const CONVITE = 'https://kaykeeditor.github.io/minha-cesta/#lista=';
-const ESTADO = { ligando: 'Atualizando...', certo: 'Atualizada', semrede: 'Sem conexão. Suas mudanças vão quando voltar.' };
-let contato = 'ligando', conversando = false, denovo = false, espera;
+const ESTADO = { ligando: 'Atualizando...', semrede: 'Sem conexão. Suas mudanças vão quando voltar.' };
+let contato = 'ligando', gente = 0, visto, sinais = {}, conversando = false, denovo = false, espera;
 const aleatorio = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 const darIds = () => S.lista.forEach((i, n) => { if (!i.id) { i.id = 'i' + aleatorio(6); i.t = Date.now() + n; } });
 const pedir = (codigo, filtro = '', opcoes = {}) => fetch(SERVIDOR + codigo + filtro, { cache: 'no-store', signal: AbortSignal.timeout(10000), ...opcoes });
 const logo = () => { clearTimeout(espera); espera = setTimeout(conversar, 80); };
-const largar = t => { S.comp = undefined; salvar(); redesenharLista(); avisar(t); };
+const largar = t => { S.comp = undefined; sinais = {}; gente = 0; salvar(); redesenharLista(); avisar(t); };
 
 async function conversar() {
   if (!S.comp) return;
@@ -377,7 +384,7 @@ async function conversar() {
   try {
     darIds();
     comp.eu ||= 'a' + aleatorio(6);
-    const m = L.mudancas(comp.base, S.lista), ks = Object.keys(m), v = L.total(S.carrinho), mudei = comp.totais?.[comp.eu]?.v !== v, t = Date.now();
+    const m = L.mudancas(comp.base, S.lista), ks = Object.keys(m), v = L.total(S.carrinho), t = Date.now(), meu = comp.totais?.[comp.eu], mudei = meu?.v !== v || Math.abs(t - meu.t) > 20000; // sem mudança, serve de sinal de que estou aqui
     if (ks.length || mudei) {
       const f = '?currentDocument.exists=true&mask.fieldPaths=__name__' + ks.map(k => '&updateMask.fieldPaths=itens.' + k).join('') + (mudei ? '&updateMask.fieldPaths=totais.' + comp.eu : '');
       const r = await pedir(comp.codigo, f, { method: 'PATCH', body: JSON.stringify({ fields: {
@@ -399,15 +406,18 @@ async function conversar() {
     // O que mudou aqui durante a conversa vale por cima e vai na próxima.
     const nova = L.emOrdem(L.aplicar(remoto, L.mudancas(comp.base, S.lista)));
     const mudou = JSON.stringify(nova) !== JSON.stringify(L.emOrdem(L.aplicar({}, Object.fromEntries(S.lista.map(i => [i.id, i])))));
-    const outroTotal = JSON.stringify(totais) !== JSON.stringify(comp.totais || {});
     comp.base = remoto; comp.totais = totais; contato = 'certo';
     if (mudou) S.lista = nova;
     if (JSON.stringify([comp, S.lista]) !== era) salvar();
-    if (mudou || outroTotal) redesenharLista();
+    sinais = L.ouvirSinais(sinais, comp, Date.now());
+    const agora = vista(), n = L.conectados(sinais, Date.now());
+    if (mudou || agora !== visto) redesenharLista();
+    if (n > gente) avisar('O outro aparelho conectou.');
+    visto = agora; gente = n;
   } catch { contato = 'semrede'; }
   finally {
     conversando = false;
-    const c = $('#contato'); if (c && S.comp) { c.textContent = ESTADO[contato]; $('.junta i').className = contato; }
+    const c = $('#contato'); if (c && S.comp) { const [cor, texto] = estado(); if (c.textContent !== texto) c.textContent = texto; $('.junta i').className = cor; }
     if (denovo) { denovo = false; logo(); }
   }
 }

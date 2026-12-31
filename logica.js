@@ -189,6 +189,11 @@
     const outros = Object.entries(comp?.totais || {}).filter(([k, x]) => k !== comp.eu && agora - x.t < 864e5).map(([, x]) => x.v);
     return outros.length ? { meu, outros, soma: outros.reduce((s, v) => s + v, meu) } : null;
   };
+  // Quem está conectado: conta pelo sinal que chega (um a cada 20 s com a tela aberta), porque o relógio dos celulares pode ser diferente.
+  const ouvirSinais = (sinais, comp, agora) => Object.fromEntries(Object.entries(comp?.totais || {}).filter(([k]) => k !== comp.eu).map(([k, x]) => {
+    const s = sinais[k]; return [k, !s ? { t: x.t, ouvi: Math.abs(agora - x.t) < 50000 ? agora : 0 } : s.t === x.t ? s : { t: x.t, ouvi: agora }];
+  }));
+  const conectados = (sinais, agora) => Object.values(sinais).filter(s => agora - s.ouvi < 50000).length;
   const codigoDe = s => { const c = String(s).match(/(?:^|[=\s])([0-9a-f]{32})\s*$/); return c ? c[1] : null; };
 
   // Aceita só uma cópia com o formato certo; o arquivo vem de fora.
@@ -221,6 +226,6 @@
     };
   };
 
-  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, etiqueta, eanCerto, naLista, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe, totaisDoServidor, somarJuntos };
+  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, etiqueta, eanCerto, naLista, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe, totaisDoServidor, somarJuntos, ouvirSinais, conectados };
   if (typeof module !== 'undefined') module.exports = L; else raiz.L = L;
 })(this);
