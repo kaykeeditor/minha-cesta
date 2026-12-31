@@ -112,3 +112,4 @@ dialog::backdrop{animation:surge .25s}
 .junta i{width:10px;height:10px;border-radius:50%;background:var(--folha)}.junta i.semrede{background:var(--tomate)}.junta i.ligando{background:var(--sol)}
 .junta small{flex-basis:100%;padding-left:20px;color:var(--fraco);font-size:14px;font-weight:400}
 button.perigo{color:var(--tomate)}
+dialog:focus{outline:0}

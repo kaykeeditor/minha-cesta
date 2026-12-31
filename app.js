@@ -51,6 +51,7 @@ function abrir(html, aoEnviar) {
   folha.innerHTML = `<form>${html}<div class="par"><button type="button" data-a="fechar">Voltar</button>${aoEnviar ? '<button class="forte">Salvar</button>' : ''}</div></form>`;
   folha.firstChild.onsubmit = e => { e.preventDefault(); if (aoEnviar) aoEnviar(e.target.elements); };
   if (!folha.open) folha.showModal();
+  folha.focus(); // senão o teclado sobe sozinho e tapa a câmera
 }
 window.voltar = () => {
   if (folha.open) { fechar(); return true; }
@@ -198,7 +199,7 @@ function item(i, n) {
       parar = solta;
       const n = document.createElement('video'); n.muted = n.playsInline = true; n.srcObject = s;
       lugar.replaceChildren(n); botao.textContent = 'Tirar a foto'; await n.play();
-    } catch { if (minha === vez) avisar('A câmera não abriu. Libere a câmera para o app.'); }
+    } catch (e) { console.warn('foto', e.name, e.message); if (minha === vez) avisar('A câmera não abriu. Libere a câmera para o app.'); }
     botao.disabled = false;
   };
   const st = folha.querySelector('[name=setor]');
@@ -245,7 +246,8 @@ async function camera(tipos, aoLer) {
       ctl.stop(); if (navigator.vibrate) navigator.vibrate(60); aoLer(r.getText());
     });
     if (minha !== vez) c.stop(); else parar = () => c.stop();
-  } catch {
+  } catch (e) {
+    console.warn('camera', e.name, e.message);
     if (minha !== vez) return;
     folha.querySelector('.mira').remove();
     $('#dica').textContent = 'A câmera não abriu. Libere a câmera para o app ou volte e digite.';
