@@ -1,0 +1,137 @@
+// Contas da Minha Cesta. Dinheiro sempre em centavos.
+(function (raiz) {
+  const centavos = s => {
+    s = String(s).replace(/[^\d.,]/g, '');
+    if (!/\d/.test(s)) return null;
+    if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+    const n = Math.round(Number(s) * 100);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const numero = s => {
+    const n = Number(String(s).trim().replace(',', '.'));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const reais = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const limpo = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
+  const mesmo = (a, b) => !!(a.ean && a.ean === b.ean) || limpo(a.nome) === limpo(b.nome);
+  // Na promoção "leve 3, pague 2", cada grupo completo de 3 custa 2; o que sobra custa o preço cheio.
+  const pagas = i => i.leve ? Math.floor(i.qtd / i.leve) * i.pague + i.qtd % i.leve : i.qtd;
+  const total = itens => itens.reduce((t, i) => t + Math.round(i.preco * pagas(i)), 0);
+  const promoCerta = (leve, pague) => Number.isInteger(leve) && Number.isInteger(pague) && pague > 0 && leve > pague;
+
+  // Compara o que era esperado com o que o cupom cobrou (cobrado 0 = não veio no cupom).
+  const conferir = (itens, extra = 0) => {
+    const vistos = itens.filter(i => i.cobrado !== undefined);
+    const cobrado = vistos.reduce((t, i) => t + i.cobrado, 0) + extra;
+    return {
+      completo: itens.length > 0 && vistos.length === itens.length, cobrado, saldo: cobrado - total(vistos),
+      erros: vistos.map(i => ({ nome: i.nome, esperado: total([i]), cobrado: i.cobrado })).filter(e => e.esperado !== e.cobrado)
+    };
+  };
+
+  // Todos os preços já pagos por um produto, do mais novo para o mais antigo.
+  const historico = (compras, p) => compras
+    .flatMap(c => c.itens.filter(i => mesmo(i, p)).map(i => ({ preco: i.preco, mercado: c.mercado, data: c.data })))
+    .sort((a, b) => b.data - a.data);
+
+  // Último preço em cada mercado, do mais barato para o mais caro.
+  const porMercado = (compras, p) => {
+    const m = new Map();
+    for (const h of historico(compras, p)) if (!m.has(limpo(h.mercado))) m.set(limpo(h.mercado), h);
+    return [...m.values()].sort((a, b) => a.preco - b.preco);
+  };
+
+  // Quanto a lista custaria em cada mercado: primeiro quem tem mais itens conhecidos.
+  const listaPorMercado = (compras, lista) => {
+    const m = new Map();
+    for (const p of lista) for (const h of porMercado(compras, p)) {
+      const k = limpo(h.mercado), x = m.get(k) || { mercado: h.mercado, soma: 0, itens: 0 };
+      x.soma += h.preco; x.itens++; m.set(k, x);
+    }
+    return [...m.values()].sort((a, b) => b.itens - a.itens || a.soma - b.soma);
+  };
+
+  const produtos = compras => {
+    const r = [];
+    for (const c of [...compras].sort((a, b) => b.data - a.data))
+      for (const i of c.itens) if (!r.some(p => mesmo(p, i))) r.push({ nome: i.nome, ean: i.ean });
+    return r;
+  };
+
+  // Comprado 3 vezes ou mais e já passou do intervalo médio entre as compras.
+  const acabando = (compras, agora) => produtos(compras).filter(p => {
+    const d = [...new Set(historico(compras, p).map(h => h.data))];
+    return d.length >= 3 && agora - d[0] >= (d[0] - d[d.length - 1]) / (d.length - 1);
+  });
+
+  // Produtos que ficaram mais caros entre as duas últimas compras, da maior alta para a menor.
+  const altas = compras => produtos(compras).map(p => {
+    const [novo, velho] = historico(compras, p);
+    return { ...p, novo, velho, sobe: velho ? novo.preco / velho.preco - 1 : 0 };
+  }).filter(p => p.sobe > 0).sort((a, b) => b.sobe - a.sobe);
+
+  const SETORES = {
+    'Hortifruti': 'banana maca laranja limao mamao manga uva melancia abacaxi abacate tomate cebola alho batata cenoura alface couve repolho pepino pimentao abobora mandioca fruta verdura legume cheiro-verde',
+    'Padaria': 'pao paes bolo rosca torrada bisnaguinha',
+    'Açougue e peixe': 'carne frango linguica bife costela picanha alcatra patinho acem moida peixe tilapia sardinha porco bacon salsicha',
+    'Frios e laticínios': 'leite queijo mussarela presunto iogurte manteiga margarina requeijao mortadela ovo ovos',
+    'Mercearia': 'arroz feijao macarrao acucar sal oleo azeite cafe farinha fuba molho extrato milho ervilha atum biscoito bolacha chocolate achocolatado aveia tempero vinagre maionese ketchup',
+    'Bebidas': 'agua suco refrigerante cerveja vinho cha energetico',
+    'Congelados': 'pizza lasanha sorvete acai hamburguer nugget nuggets',
+    'Limpeza': 'sabao detergente amaciante desinfetante sanitaria esponja alcool vassoura rodo lustra saco',
+    'Higiene': 'sabonete shampoo xampu condicionador dental dente desodorante papel fralda absorvente algodao',
+    'Outros': ''
+  };
+  // shortcut: adivinha pela primeira palavra conhecida do nome; a pessoa corrige no item e o app lembra.
+  const setor = (nome, corrigidos) => {
+    const k = limpo(nome).replace('agua sanitaria', 'sanitaria');
+    if (corrigidos && Object.hasOwn(corrigidos, limpo(nome))) return corrigidos[limpo(nome)];
+    for (const w of k.split(/[^a-z-]+/)) for (const s in SETORES) if (w && SETORES[s].split(' ').includes(w)) return s;
+    return 'Outros';
+  };
+  const ordemCerta = o => [...new Set([...(Array.isArray(o) ? o : []).filter(s => Object.hasOwn(SETORES, s)), ...Object.keys(SETORES)])];
+
+  // O QR do cupom só pode levar a uma página do governo.
+  const linkCupom = t => {
+    try { const u = new URL(t); return /^https?:$/.test(u.protocol) && u.hostname.endsWith('.gov.br') ? u.href : null; }
+    catch { return null; }
+  };
+
+  const doMes = (compras, ano, mes) => compras.filter(c => {
+    const d = new Date(c.data);
+    return d.getFullYear() === ano && d.getMonth() === mes;
+  });
+
+  // Aceita só uma cópia com o formato certo; o arquivo vem de fora.
+  const lerCopia = texto => {
+    const d = JSON.parse(texto), ruim = () => { throw new Error('formato'); };
+    const nome = v => typeof v === 'string' && v.trim() ? v.slice(0, 120) : ruim();
+    const pos = v => Number.isFinite(v) && v > 0 ? v : ruim();
+    const cod = v => /^\d{8,14}$/.test(v) ? v : '';
+    const zeroOuMais = v => Number.isFinite(v) && v >= 0 ? v : ruim();
+    const item = i => ({
+      nome: nome(i.nome), ean: cod(i.ean), preco: pos(i.preco), qtd: pos(i.qtd),
+      ...(promoCerta(i.leve, i.pague) && { leve: i.leve, pague: i.pague }),
+      ...(/^[\w-]{1,40}$/.test(i.foto || '') && { foto: i.foto }),
+      ...(i.cobrado !== undefined && { cobrado: zeroOuMais(i.cobrado) })
+    });
+    if (!d || ![d.lista, d.carrinho, d.compras].every(Array.isArray)) ruim();
+    return {
+      mercado: String(d.mercado || '').slice(0, 60),
+      limite: d.limite ? pos(d.limite) : 0,
+      ordem: ordemCerta(d.ordem),
+      setores: Object.fromEntries(Object.entries(d.setores || {}).filter(([, s]) => Object.hasOwn(SETORES, s))),
+      lista: d.lista.map(i => ({ nome: nome(i.nome), ean: cod(i.ean), ok: !!i.ok })),
+      carrinho: d.carrinho.map(item),
+      extra: zeroOuMais(d.extra || 0),
+      compras: d.compras.map(c => ({
+        data: pos(c.data), mercado: nome(c.mercado), itens: c.itens.map(item),
+        cupom: c.cupom ? pos(c.cupom) : 0, ...(c.extra && { extra: pos(c.extra) })
+      }))
+    };
+  };
+
+  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia };
+  if (typeof module !== 'undefined') module.exports = L; else raiz.L = L;
+})(this);

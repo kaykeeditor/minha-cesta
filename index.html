@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://world.openfoodfacts.org; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self'">
+<title>Minha Cesta</title>
+<meta name="theme-color" content="#16301f">
+<meta name="apple-mobile-web-app-title" content="Minha Cesta">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icone-180.png">
+<link rel="icon" href="icone-192.png">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main id="tela"></main>
+<nav id="abas" aria-label="Partes do app">
+  <i id="marca"></i>
+  <button data-aba="inicio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Início</button>
+  <button data-aba="lista"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l2 2 3-4M4 16l2 2 3-4M12 7h8M12 17h8"/></svg>Lista</button>
+  <button id="leitor" data-a="ler" aria-label="Ler código de barras"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6v12M8 6v12M11 6v12M15 6v12M17.500 6v12M20.500 6v12"/></svg></button>
+  <button data-aba="carrinho"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h18l-2.500 10h-13zM8 10l3-6M16 10l-3-6"/></svg>Carrinho</button>
+  <button data-aba="precos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M4 15l5-5 4 3 7-8"/></svg>Preços</button>
+</nav>
+<dialog id="folha"></dialog>
+<div id="papel"></div>
+<div id="aviso" role="status" popover="manual"></div>
+<script src="terceiros/zxing-browser.min.js"></script>
+<script src="logica.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
