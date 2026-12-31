@@ -100,12 +100,16 @@ const comparar = i => {
 const linhaLista = ({ i, n }) => `<li class="${i.ok ? 'ok' : ''}"><input type="checkbox" data-a="marcar" data-n="${n}" aria-label="Já peguei ${esc(i.nome)}" ${i.ok ? 'checked' : ''}>
         <button class="nome" data-a="pegar" data-n="${n}">${esc(i.nome)}<small>${i.ok ? 'Já peguei' : 'Toque para anotar o preço'}</small></button>
         <button class="link" data-a="tirar" data-n="${n}" aria-label="Tirar ${esc(i.nome)}">Tirar</button></li>`;
+const juntos = () => {
+  const j = L.somarJuntos(L.total(S.carrinho), S.comp, Date.now());
+  return j ? `<div class="juntos"><span>Vocês juntos</span><b>${L.reais(j.soma)}</b><small>Você ${L.reais(j.meu)}${j.outros.map((v, n) => ` + ${j.outros.length > 1 ? `aparelho ${n + 2}` : 'outro aparelho'} ${L.reais(v)}`).join('')}</small></div>` : '';
+};
 const telas = {
   lista() {
     const falta = S.lista.filter(i => !i.ok), pegos = S.lista.map((i, n) => ({ i, n })).filter(x => x.i.ok), est = L.estimar(S.compras, falta), onde = L.listaPorMercado(S.compras, falta);
     const acaba = L.acabando(S.compras, Date.now()).filter(p => !S.lista.some(i => L.mesmo(i, p)));
     return `<h1>Lista de compras</h1>
-      ${S.comp ? `<button class="junta" data-a="gente"><i class="${contato}"></i>Lista compartilhada<small id="contato">${ESTADO[contato]}</small></button>` : ''}
+      ${S.comp ? `<button class="junta" data-a="gente"><i class="${contato}"></i>Lista compartilhada<small id="contato">${ESTADO[contato]}</small></button>` : ''}${juntos()}
       <form id="novo" class="junto"><input name="nome" maxlength="120" aria-label="Item para a lista" placeholder="Ex.: arroz, café, sabão" autocomplete="off" required><button class="forte">Pôr</button></form>
       ${S.lista.length ? `${S.ordem.map(s => [s, S.lista.map((i, n) => ({ i, n })).filter(x => !x.i.ok && L.setor(x.i.nome, S.setores) === s)]).filter(([, xs]) => xs.length).map(([s, xs]) => `<h2>${s}</h2><ul>${xs.map(linhaLista).join('')}</ul>`).join('')}
       ${pegos.length ? `<details><summary>Já peguei (${pegos.length})</summary><ul>${pegos.map(linhaLista).join('')}</ul><div class="par"><button data-a="limparPegos">Tirar da lista o que já peguei</button></div></details>` : ''}
@@ -119,7 +123,7 @@ const telas = {
     const t = L.total(S.carrinho), passou = S.limite && t > S.limite, tem = S.lista.length, pegos = S.lista.filter(i => i.ok).length;
     return `<h1>Carrinho</h1>
       <div class="visor ${passou ? 'passou' : ''}"><p>${esc(S.mercado || 'Mercado não escolhido')}</p><div class="total">${L.reais(t)}</div>
-      ${S.limite ? `<p>${passou ? `Passou ${L.reais(t - S.limite)} do limite` : `Ainda cabem ${L.reais(S.limite - t)}`}</p><progress max="${S.limite}" value="${Math.min(t, S.limite)}" aria-label="Uso do limite"></progress>` : ''}</div>
+      ${S.limite ? `<p>${passou ? `Passou ${L.reais(t - S.limite)} do limite` : `Ainda cabem ${L.reais(S.limite - t)}`}</p><progress max="${S.limite}" value="${Math.min(t, S.limite)}" aria-label="Uso do limite"></progress>` : ''}</div>${juntos()}
       <div class="par"><button class="forte" data-a="ler">Ler código</button><button data-a="digitar">Digitar item</button></div>
       <div class="par"><button data-a="ajustar">Mercado e limite</button><button data-a="compensa">Qual compensa?</button></div>
       ${tem ? `<button class="rumo" data-aba="lista">${pegos === tem ? 'Você pegou tudo da lista' : `Da lista, ${tem - pegos === 1 ? 'falta 1 item' : `faltam ${tem - pegos} itens`}`}<progress max="${tem}" value="${pegos}" aria-label="Itens da lista já pegos"></progress></button>` : ''}
@@ -323,7 +327,7 @@ async function camera(tipos, aoLer) {
 
 const nomesMercado = () => `<datalist id="ms">${mercados().map(m => `<option value="${esc(m)}">`).join('')}</datalist>`;
 
-// ---- lista compartilhada (só a lista vai para o servidor; carrinho, preços e gastos ficam aqui)
+// ---- lista compartilhada (vão para o servidor só a lista e a soma do carrinho; produtos, preços e gastos ficam aqui)
 const SERVIDOR = 'https://firestore.googleapis.com/v1/projects/minha-cesta-kayke/databases/(default)/documents/listas/';
 const CONVITE = 'https://kaykeeditor.github.io/minha-cesta/#lista=';
 const ESTADO = { ligando: 'Atualizando...', certo: 'Atualizada', semrede: 'Sem conexão. Suas mudanças vão quando voltar.' };
@@ -341,10 +345,14 @@ async function conversar() {
   const comp = S.comp;
   try {
     darIds();
-    const m = L.mudancas(comp.base, S.lista), ks = Object.keys(m);
-    if (ks.length) {
-      const f = '?currentDocument.exists=true&mask.fieldPaths=__name__' + ks.map(k => '&updateMask.fieldPaths=itens.' + k).join('');
-      const r = await pedir(comp.codigo, f, { method: 'PATCH', body: JSON.stringify({ fields: { itens: { mapValue: { fields: L.paraServidor(m) } } } }) });
+    comp.eu ||= 'a' + aleatorio(6);
+    const m = L.mudancas(comp.base, S.lista), ks = Object.keys(m), v = L.total(S.carrinho), mudei = comp.totais?.[comp.eu]?.v !== v, t = Date.now();
+    if (ks.length || mudei) {
+      const f = '?currentDocument.exists=true&mask.fieldPaths=__name__' + ks.map(k => '&updateMask.fieldPaths=itens.' + k).join('') + (mudei ? '&updateMask.fieldPaths=totais.' + comp.eu : '');
+      const r = await pedir(comp.codigo, f, { method: 'PATCH', body: JSON.stringify({ fields: {
+        ...(ks.length && { itens: { mapValue: { fields: L.paraServidor(m) } } }),
+        ...(mudei && { totais: { mapValue: { fields: { [comp.eu]: { mapValue: { fields: { v: { integerValue: String(v) }, t: { integerValue: String(t) } } } } } } } })
+      } }) });
       if (S.comp !== comp) return;
       if (r.status === 404) return largar('A lista compartilhada foi encerrada. A sua cópia ficou aqui.');
       if (!r.ok) throw r.status;
@@ -354,16 +362,17 @@ async function conversar() {
     if (S.comp !== comp) return;
     if (r.status === 404) return largar('A lista compartilhada foi encerrada. A sua cópia ficou aqui.');
     if (!r.ok) throw r.status;
-    const remoto = L.doServidor(await r.json());
+    const doc = await r.json(), remoto = L.doServidor(doc), totais = L.totaisDoServidor(doc);
     if (S.comp !== comp) return;
     darIds();
     // O que mudou aqui durante a conversa vale por cima e vai na próxima.
     const nova = L.emOrdem(L.aplicar(remoto, L.mudancas(comp.base, S.lista)));
     const mudou = JSON.stringify(nova) !== JSON.stringify(L.emOrdem(L.aplicar({}, Object.fromEntries(S.lista.map(i => [i.id, i])))));
-    comp.base = remoto; contato = 'certo';
+    const outroTotal = JSON.stringify(totais) !== JSON.stringify(comp.totais || {});
+    comp.base = remoto; comp.totais = totais; contato = 'certo';
     if (mudou) S.lista = nova;
     salvar();
-    if (mudou) redesenharLista();
+    if (mudou || outroTotal) redesenharLista();
   } catch { contato = 'semrede'; }
   finally {
     conversando = false;
@@ -396,7 +405,7 @@ async function entrar(codigo) {
     contato = 'ligando'; aba = 'lista'; fechar(); guardar(); avisar('Pronto, vocês estão na mesma lista.');
   } catch { avisar('Não consegui entrar. Confira a internet e tente de novo.'); }
 }
-const convidar = codigo => abrir(`<h2>Entrar na lista?</h2><p>Você e quem mandou o convite vão ver e mudar a mesma lista. O que já está na sua lista entra junto. Carrinho, preços e gastos continuam só seus.</p>
+const convidar = codigo => abrir(`<h2>Entrar na lista?</h2><p>Você e quem mandou o convite vão ver e mudar a mesma lista. O que já está na sua lista entra junto. Vocês também veem a soma dos dois carrinhos; os produtos, os preços e os gastos continuam só seus.</p>
   <div class="par"><button type="button" class="forte" data-a="entrarLista" data-codigo="${codigo}">Entrar na lista</button></div>`);
 
 Object.assign(acoes, {
@@ -404,7 +413,7 @@ Object.assign(acoes, {
     ? abrir(`<h2>Lista compartilhada</h2><p>Quem tem o convite vê e muda esta lista. Mande só para quem vai comprar com você.</p>
       <div class="par"><button type="button" class="forte" data-a="mandarConvite">Mandar o convite</button></div>
       <div class="par"><button type="button" data-a="sairLista">Sair da lista</button><button type="button" class="perigo" data-a="encerrarLista">Encerrar para todos</button></div>`)
-    : abrir(`<h2>Compartilhar a lista</h2><p>Vocês veem os mesmos itens e o que cada um já pegou. A lista fica guardada na internet até alguém encerrar.</p>
+    : abrir(`<h2>Compartilhar a lista</h2><p>Vocês veem os mesmos itens, o que cada um já pegou e a soma dos dois carrinhos. A lista fica guardada na internet até alguém encerrar.</p>
       <div class="par"><button type="button" class="forte" data-a="criarLista">Criar e convidar</button></div>
       <label>Recebeu um convite? Cole aqui<input name="convite" autocomplete="off" autocapitalize="none"></label>`, f => {
       const c = L.codigoDe(f.convite.value);
@@ -422,7 +431,11 @@ Object.assign(acoes, {
   },
   mandarConvite: () => mandar('Entre na minha lista de compras: ' + CONVITE + S.comp.codigo),
   entrarLista: (d, b) => { b.disabled = true; entrar(d.codigo).finally(() => { b.disabled = false; }); },
-  sairLista: () => { if (confirm('Sair da lista? Os itens ficam no seu aparelho, mas param de atualizar.')) { fechar(); largar('Você saiu da lista.'); } },
+  sairLista: () => { if (confirm('Sair da lista? Os itens ficam no seu aparelho, mas param de atualizar.')) {
+    const { codigo, eu } = S.comp;
+    if (eu) pedir(codigo, '?currentDocument.exists=true&mask.fieldPaths=__name__&updateMask.fieldPaths=totais.' + eu, { method: 'PATCH', body: '{"fields":{}}' }).catch(() => {}); // tira o meu total da soma do outro
+    fechar(); largar('Você saiu da lista.');
+  } },
   encerrarLista: async () => {
     if (!confirm('Encerrar para todos? A lista sai da internet, e cada um fica com a sua cópia.')) return;
     try {

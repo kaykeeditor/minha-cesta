@@ -180,6 +180,15 @@
     const f = v.mapValue?.fields || {};
     return { id, nome: f.nome?.stringValue, ean: f.ean?.stringValue, ok: f.ok?.booleanValue, t: Number(f.t?.integerValue) };
   }));
+  // Total do carrinho de cada aparelho da lista: { aparelho: { v: centavos, t: quando mudou } }
+  const EU = /^a[0-9a-f]{12}$/;
+  const lerTotais = o => Object.fromEntries(Object.entries(o || {}).filter(([k, x]) => EU.test(k) && x && Number.isSafeInteger(x.v) && x.v >= 0 && x.v < 1e9 && Number.isFinite(x.t)).map(([k, x]) => [k, { v: x.v, t: x.t }]));
+  const totaisDoServidor = doc => lerTotais(Object.fromEntries(Object.entries(doc?.fields?.totais?.mapValue?.fields || {}).map(([k, x]) => [k, { v: Number(x.mapValue?.fields?.v?.integerValue), t: Number(x.mapValue?.fields?.t?.integerValue) }])));
+  // Carrinho parado há mais de um dia é de outra compra e não entra na soma.
+  const somarJuntos = (meu, comp, agora) => {
+    const outros = Object.entries(comp?.totais || {}).filter(([k, x]) => k !== comp.eu && agora - x.t < 864e5).map(([, x]) => x.v);
+    return outros.length ? { meu, outros, soma: outros.reduce((s, v) => s + v, meu) } : null;
+  };
   const codigoDe = s => { const c = String(s).match(/(?:^|[=\s])([0-9a-f]{32})\s*$/); return c ? c[1] : null; };
 
   // Aceita só uma cópia com o formato certo; o arquivo vem de fora.
@@ -202,7 +211,7 @@
       ordem: ordemCerta(d.ordem),
       setores: Object.fromEntries(Object.entries(d.setores || {}).filter(([, s]) => Object.hasOwn(SETORES, s))),
       lista: d.lista.map(i => ({ nome: nome(i.nome), ean: cod(i.ean), ok: !!i.ok, ...(ID.test(i.id) && Number.isFinite(i.t) && { id: i.id, t: i.t }) })),
-      ...(d.comp && CODIGO.test(d.comp.codigo) && { comp: { codigo: d.comp.codigo, base: porId(Object.values(d.comp.base || {})) } }),
+      ...(d.comp && CODIGO.test(d.comp.codigo) && { comp: { codigo: d.comp.codigo, base: porId(Object.values(d.comp.base || {})), totais: lerTotais(d.comp.totais), ...(EU.test(d.comp.eu) && { eu: d.comp.eu }) } }),
       carrinho: d.carrinho.map(item),
       extra: zeroOuMais(d.extra || 0),
       compras: d.compras.map(c => ({
@@ -212,6 +221,6 @@
     };
   };
 
-  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, etiqueta, eanCerto, naLista, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe };
+  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, etiqueta, eanCerto, naLista, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe, totaisDoServidor, somarJuntos };
   if (typeof module !== 'undefined') module.exports = L; else raiz.L = L;
 })(this);
