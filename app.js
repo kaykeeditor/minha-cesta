@@ -5,10 +5,8 @@ let carregou = true, S = VAZIO, aba = 'inicio', desenhada, novoItem, totalVisto 
 try { const t = localStorage.getItem(CHAVE); if (t) S = L.lerCopia(t); }
 catch { carregou = false; localStorage.setItem(CHAVE + '-com-erro', localStorage.getItem(CHAVE)); }
 
-const guardar = () => {
-  try { localStorage.setItem(CHAVE, JSON.stringify(S)); } catch { avisar('Não consegui salvar: a memória do app está cheia.'); }
-  desenhar();
-};
+const salvar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(S)); } catch { avisar('Não consegui salvar: a memória do app está cheia.'); } };
+const guardar = () => { salvar(); desenhar(); if (S.comp) logo(); };
 const avisar = t => {
   const a = $('#aviso'); a.textContent = t; a.className = 'ver';
   if (a.showPopover) { if (a.matches(':popover-open')) a.hidePopover(); a.showPopover(); } // fica acima da folha aberta
@@ -76,11 +74,13 @@ const telas = {
     const falta = S.lista.filter(i => !i.ok), pegos = S.lista.map((i, n) => ({ i, n })).filter(x => x.i.ok), est = L.estimar(S.compras, falta), onde = L.listaPorMercado(S.compras, falta);
     const acaba = L.acabando(S.compras, Date.now()).filter(p => !S.lista.some(i => L.mesmo(i, p)));
     return `<h1>Lista de compras</h1>
+      ${S.comp ? `<button class="junta" data-a="gente"><i class="${contato}"></i>Lista compartilhada<small id="contato">${ESTADO[contato]}</small></button>` : ''}
       <form id="novo" class="junto"><input name="nome" maxlength="120" aria-label="Item para a lista" placeholder="Ex.: arroz, café, sabão" autocomplete="off" required><button class="forte">Pôr</button></form>
       ${S.lista.length ? `${S.ordem.map(s => [s, S.lista.map((i, n) => ({ i, n })).filter(x => !x.i.ok && L.setor(x.i.nome, S.setores) === s)]).filter(([, xs]) => xs.length).map(([s, xs]) => `<h2>${s}</h2><ul>${xs.map(linhaLista).join('')}</ul>`).join('')}
       ${pegos.length ? `<details><summary>Já peguei (${pegos.length})</summary><ul>${pegos.map(linhaLista).join('')}</ul><div class="par"><button data-a="limparPegos">Tirar da lista o que já peguei</button></div></details>` : ''}
       ${falta.length > est.sem ? `<p class="estima">Pelos seus últimos preços, o que falta dá <b>${L.reais(est.soma)}</b>${est.sem ? `, sem contar ${est.sem} ${est.sem === 1 ? 'item' : 'itens'} sem preço` : ''}.</p>` : ''}
       <div class="par"><button data-a="ordenar">Ordem dos setores</button><button data-a="mandarLista">Mandar a lista</button></div>` : '<p class="vazio">A lista está vazia. Escreva o que falta em casa.</p>'}
+      ${S.comp ? '' : '<div class="par"><button data-a="gente">Compartilhar com alguém</button></div>'}
       ${acaba.length ? `<h2>Talvez esteja acabando</h2><ul>${acaba.map(p => `<li><span class="nome">${esc(p.nome)}</span><button data-a="repor" data-nome="${esc(p.nome)}" data-ean="${p.ean}">Pôr na lista</button></li>`).join('')}</ul>` : ''}
       ${onde.length ? `<h2>Quanto a lista daria</h2><p>Pelos últimos preços que você pagou.</p><ul>${onde.map(m => `<li><span class="nome">${esc(m.mercado)}<small>${m.itens} de ${falta.length} itens com preço</small></span><b>${L.reais(m.soma)}</b></li>`).join('')}</ul>` : ''}`;
   },
@@ -175,7 +175,7 @@ function item(i, n) {
     }
     if (mexeu) S.setores[L.limpo(x.nome)] = f.setor.value;
     if (novo) S.carrinho.unshift(x); else S.carrinho[n] = x;
-    const l = S.lista.find(p => p === i.daLista || L.mesmo(p, x)); if (l) l.ok = true;
+    const l = S.lista.find(p => p === i.daLista || (p.id && p.id === i.id) || L.mesmo(p, x)); if (l) l.ok = true;
     aba = 'carrinho'; novoItem = x.nome; fechar(); guardar();
   });
   const lugar = folha.querySelector('#foto'), botao = folha.querySelector('#fotografar');
@@ -253,6 +253,116 @@ async function camera(tipos, aoLer) {
 }
 
 const nomesMercado = () => `<datalist id="ms">${mercados().map(m => `<option value="${esc(m)}">`).join('')}</datalist>`;
+
+// ---- lista compartilhada (só a lista vai para o servidor; carrinho, preços e gastos ficam aqui)
+const SERVIDOR = 'https://firestore.googleapis.com/v1/projects/minha-cesta-kayke/databases/(default)/documents/listas/';
+const CONVITE = 'https://kaykeeditor.github.io/minha-cesta/#lista=';
+const ESTADO = { ligando: 'Atualizando...', certo: 'Atualizada', semrede: 'Sem conexão. Suas mudanças vão quando voltar.' };
+let contato = 'ligando', conversando = false, denovo = false, espera;
+const aleatorio = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
+const darIds = () => S.lista.forEach((i, n) => { if (!i.id) { i.id = 'i' + aleatorio(6); i.t = Date.now() + n; } });
+const pedir = (codigo, filtro = '', opcoes = {}) => fetch(SERVIDOR + codigo + filtro, { cache: 'no-store', signal: AbortSignal.timeout(10000), ...opcoes });
+const logo = () => { clearTimeout(espera); espera = setTimeout(conversar, 250); };
+const largar = t => { S.comp = undefined; salvar(); redesenharLista(); avisar(t); };
+
+async function conversar() {
+  if (!S.comp) return;
+  if (conversando) { denovo = true; return; }
+  conversando = true;
+  const comp = S.comp;
+  try {
+    darIds();
+    const m = L.mudancas(comp.base, S.lista), ks = Object.keys(m);
+    if (ks.length) {
+      const f = '?currentDocument.exists=true&mask.fieldPaths=__name__' + ks.map(k => '&updateMask.fieldPaths=itens.' + k).join('');
+      const r = await pedir(comp.codigo, f, { method: 'PATCH', body: JSON.stringify({ fields: { itens: { mapValue: { fields: L.paraServidor(m) } } } }) });
+      if (S.comp !== comp) return;
+      if (r.status === 404) return largar('A lista compartilhada foi encerrada. A sua cópia ficou aqui.');
+      if (!r.ok) throw r.status;
+      comp.base = L.aplicar(comp.base, m);
+    }
+    const r = await pedir(comp.codigo);
+    if (S.comp !== comp) return;
+    if (r.status === 404) return largar('A lista compartilhada foi encerrada. A sua cópia ficou aqui.');
+    if (!r.ok) throw r.status;
+    const remoto = L.doServidor(await r.json());
+    if (S.comp !== comp) return;
+    darIds();
+    // O que mudou aqui durante a conversa vale por cima e vai na próxima.
+    const nova = L.emOrdem(L.aplicar(remoto, L.mudancas(comp.base, S.lista)));
+    const mudou = JSON.stringify(nova) !== JSON.stringify(L.emOrdem(L.aplicar({}, Object.fromEntries(S.lista.map(i => [i.id, i])))));
+    comp.base = remoto; contato = 'certo';
+    if (mudou) S.lista = nova;
+    salvar();
+    if (mudou) redesenharLista();
+  } catch { contato = 'semrede'; }
+  finally {
+    conversando = false;
+    const c = $('#contato'); if (c && S.comp) { c.textContent = ESTADO[contato]; $('.junta i').className = contato; }
+    if (denovo) { denovo = false; logo(); }
+  }
+}
+// Redesenha sem apagar o que a pessoa está escrevendo.
+function redesenharLista() {
+  const campo = $('#novo [name=nome]'), texto = campo?.value, foco = campo && document.activeElement === campo, abertos = !!$('#tela details[open]');
+  if (aba === 'precos') return;
+  desenhar();
+  const novo = $('#novo [name=nome]'), d = $('#tela details');
+  if (novo && texto !== undefined) { novo.value = texto; if (foco) novo.focus(); }
+  if (d && abertos) d.open = true;
+}
+setInterval(() => { if (S.comp && !document.hidden) conversar(); }, 4000);
+addEventListener('online', logo);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) logo(); });
+
+async function entrar(codigo) {
+  try {
+    const r = await pedir(codigo);
+    if (r.status === 404) return avisar('Esta lista não existe mais. Peça um convite novo.');
+    if (!r.ok) throw r.status;
+    const remoto = L.doServidor(await r.json()), dela = Object.values(remoto);
+    S.lista = S.lista.filter(i => !dela.some(o => L.mesmo(o, i))).map(({ nome, ean, ok }) => ({ nome, ean, ok }));
+    darIds();
+    S.comp = { codigo, base: remoto }; S.lista = L.emOrdem(L.aplicar(remoto, Object.fromEntries(S.lista.map(i => [i.id, i]))));
+    contato = 'ligando'; aba = 'lista'; fechar(); guardar(); avisar('Pronto, vocês estão na mesma lista.');
+  } catch { avisar('Não consegui entrar. Confira a internet e tente de novo.'); }
+}
+const convidar = codigo => abrir(`<h2>Entrar na lista?</h2><p>Você e quem mandou o convite vão ver e mudar a mesma lista. O que já está na sua lista entra junto. Carrinho, preços e gastos continuam só seus.</p>
+  <div class="par"><button type="button" class="forte" data-a="entrarLista" data-codigo="${codigo}">Entrar na lista</button></div>`);
+
+Object.assign(acoes, {
+  gente: () => S.comp
+    ? abrir(`<h2>Lista compartilhada</h2><p>Quem tem o convite vê e muda esta lista. Mande só para quem vai comprar com você.</p>
+      <div class="par"><button type="button" class="forte" data-a="mandarConvite">Mandar o convite</button></div>
+      <div class="par"><button type="button" data-a="sairLista">Sair da lista</button><button type="button" class="perigo" data-a="encerrarLista">Encerrar para todos</button></div>`)
+    : abrir(`<h2>Compartilhar a lista</h2><p>Vocês veem os mesmos itens e o que cada um já pegou. A lista fica guardada na internet até alguém encerrar.</p>
+      <div class="par"><button type="button" class="forte" data-a="criarLista">Criar e convidar</button></div>
+      <label>Recebeu um convite? Cole aqui<input name="convite" autocomplete="off" autocapitalize="none"></label>`, f => {
+      const c = L.codigoDe(f.convite.value);
+      if (c) entrar(c); else avisar('Cole o convite inteiro, do jeito que chegou.');
+    }),
+  criarLista: async (d, b) => {
+    b.disabled = true;
+    try {
+      darIds();
+      const codigo = aleatorio(16), base = L.aplicar({}, L.mudancas({}, S.lista));
+      const r = await pedir(codigo, '?currentDocument.exists=false', { method: 'PATCH', body: JSON.stringify({ fields: { itens: { mapValue: { fields: L.paraServidor(base) } } } }) });
+      if (!r.ok) throw r.status;
+      S.comp = { codigo, base }; contato = 'certo'; guardar(); acoes.gente();
+    } catch { b.disabled = false; avisar('Não consegui criar a lista. Confira a internet e tente de novo.'); }
+  },
+  mandarConvite: () => mandar('Entre na minha lista de compras: ' + CONVITE + S.comp.codigo),
+  entrarLista: (d, b) => { b.disabled = true; entrar(d.codigo).finally(() => { b.disabled = false; }); },
+  sairLista: () => { if (confirm('Sair da lista? Os itens ficam no seu aparelho, mas param de atualizar.')) { fechar(); largar('Você saiu da lista.'); } },
+  encerrarLista: async () => {
+    if (!confirm('Encerrar para todos? A lista sai da internet, e cada um fica com a sua cópia.')) return;
+    try {
+      const r = await pedir(S.comp.codigo, '', { method: 'DELETE' });
+      if (!r.ok) throw r.status;
+      fechar(); largar('Lista encerrada.');
+    } catch { avisar('Não consegui encerrar. Confira a internet e tente de novo.'); }
+  }
+});
 Object.assign(acoes, {
   fechar, ler,
   digitar: () => item({}),
@@ -340,7 +450,8 @@ Object.assign(acoes, {
   },
   apagarCompra: d => { if (confirm('Apagar esta compra e os preços dela?')) { S.compras.splice(d.n, 1); fechar(); guardar(); } },
   salvarCopia: async () => {
-    const t = JSON.stringify(S), nome = `minha-cesta-${new Date().toISOString().slice(0, 10)}.json`;
+    const t = JSON.stringify({ ...S, comp: undefined }), nome = // o convite não vai na cópia
+      `minha-cesta-${new Date().toISOString().slice(0, 10)}.json`;
     if (window.Celular) return Celular.salvar(nome, t);
     const arq = new File([t], nome, { type: 'application/json' });
     if ('standalone' in navigator && navigator.canShare?.({ files: [arq] })) {
@@ -361,7 +472,7 @@ const resultado = (itens, extra) => {
 const mandar = async t => {
   if (window.Celular) return Celular.mandar(t);
   if (navigator.share) { try { await navigator.share({ text: t }); return; } catch (e) { if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(t); avisar('Lista copiada.'); } catch { avisar('Não consegui copiar a lista.'); }
+  try { await navigator.clipboard.writeText(t); avisar('Copiado.'); } catch { avisar('Não consegui copiar.'); }
 };
 function grafico(h) {
   if (h.length < 2) return '';
@@ -398,3 +509,11 @@ if (!window.Celular && location.protocol === 'https:') {
   navigator.serviceWorker?.register('sw.js').catch(() => {});
   navigator.storage?.persist?.();
 }
+function lerConvite() {
+  const c = L.codigoDe(location.hash);
+  if (!c) return;
+  history.replaceState(null, '', location.pathname);
+  if (S.comp?.codigo !== c) convidar(c);
+}
+lerConvite(); addEventListener('hashchange', lerConvite);
+if (S.comp) logo();

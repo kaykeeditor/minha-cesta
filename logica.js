@@ -109,6 +109,34 @@
     return d.getFullYear() === ano && d.getMonth() === mes;
   });
 
+  // ---- lista compartilhada: cada item tem um id; "base" é o que o servidor tinha na última conversa
+  const ID = /^i[0-9a-f]{12}$/, CODIGO = /^[0-9a-f]{32}$/;
+  const itemLista = i => i && ID.test(i.id) && typeof i.nome === 'string' && i.nome.trim() && Number.isFinite(i.t)
+    ? { id: i.id, nome: i.nome.slice(0, 120), ean: /^\d{8,14}$/.test(i.ean) ? i.ean : '', ok: !!i.ok, t: i.t } : null;
+  const porId = lista => Object.fromEntries(lista.map(itemLista).filter(Boolean).map(i => [i.id, i]));
+  // O que mudou aqui desde a base: item novo ou mudado, ou null se saiu.
+  const mudancas = (base, lista) => {
+    const agora = porId(lista), m = {};
+    for (const k in agora) if (JSON.stringify(agora[k]) !== JSON.stringify(base[k])) m[k] = agora[k];
+    for (const k in base) if (!agora[k]) m[k] = null;
+    return m;
+  };
+  const aplicar = (base, m) => {
+    const r = { ...base };
+    for (const k in m) if (m[k]) r[k] = m[k]; else delete r[k];
+    return r;
+  };
+  // Devolve cópias: mudar um item da lista não pode mudar a base junto.
+  const emOrdem = mapa => Object.values(mapa).map(i => ({ ...i })).sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
+  const paraServidor = m => Object.fromEntries(Object.entries(m).filter(([, i]) => i).map(([k, i]) => [k, { mapValue: { fields: {
+    nome: { stringValue: i.nome }, ean: { stringValue: i.ean }, ok: { booleanValue: i.ok }, t: { integerValue: String(i.t) }
+  } } }]));
+  const doServidor = doc => porId(Object.entries(doc?.fields?.itens?.mapValue?.fields || {}).map(([id, v]) => {
+    const f = v.mapValue?.fields || {};
+    return { id, nome: f.nome?.stringValue, ean: f.ean?.stringValue, ok: f.ok?.booleanValue, t: Number(f.t?.integerValue) };
+  }));
+  const codigoDe = s => { const c = String(s).match(/(?:^|[=\s])([0-9a-f]{32})\s*$/); return c ? c[1] : null; };
+
   // Aceita só uma cópia com o formato certo; o arquivo vem de fora.
   const lerCopia = texto => {
     const d = JSON.parse(texto), ruim = () => { throw new Error('formato'); };
@@ -128,7 +156,8 @@
       limite: d.limite ? pos(d.limite) : 0,
       ordem: ordemCerta(d.ordem),
       setores: Object.fromEntries(Object.entries(d.setores || {}).filter(([, s]) => Object.hasOwn(SETORES, s))),
-      lista: d.lista.map(i => ({ nome: nome(i.nome), ean: cod(i.ean), ok: !!i.ok })),
+      lista: d.lista.map(i => ({ nome: nome(i.nome), ean: cod(i.ean), ok: !!i.ok, ...(ID.test(i.id) && Number.isFinite(i.t) && { id: i.id, t: i.t }) })),
+      ...(d.comp && CODIGO.test(d.comp.codigo) && { comp: { codigo: d.comp.codigo, base: porId(Object.values(d.comp.base || {})) } }),
       carrinho: d.carrinho.map(item),
       extra: zeroOuMais(d.extra || 0),
       compras: d.compras.map(c => ({
@@ -138,6 +167,6 @@
     };
   };
 
-  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia };
+  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe };
   if (typeof module !== 'undefined') module.exports = L; else raiz.L = L;
 })(this);
