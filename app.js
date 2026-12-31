@@ -42,6 +42,36 @@ const mostrarFoto = (lugar, blob) => {
   im.src = URL.createObjectURL(blob); lugar.replaceChildren(im);
 };
 
+// ---- leitura da etiqueta: outro processo (leitor.js) acha o texto, tudo no aparelho
+let leitorTexto;
+const lerTexto = img => new Promise((ok, erro) => {
+  leitorTexto ||= new Worker('leitor.js', { type: 'module' });
+  const w = leitorTexto, id = crypto.randomUUID(), falha = e => { if (leitorTexto === w) leitorTexto = null; w.terminate(); erro(e); };
+  const demora = setTimeout(() => falha(Error('demorou')), 120000); // a primeira vez baixa o leitor
+  w.addEventListener('error', e => { clearTimeout(demora); falha(Error(e.message || 'leitor')); }, { once: true });
+  w.addEventListener('message', function ouvir(e) {
+    if (e.data.id !== id) return;
+    clearTimeout(demora); w.removeEventListener('message', ouvir);
+    if (e.data.erro) falha(Error(e.data.erro)); else ok(e.data.linhas);
+  });
+  w.postMessage({ id, img }, [img]);
+});
+async function lerEtiqueta(foto) {
+  const img = await createImageBitmap(foto), c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height; c.getContext('2d').drawImage(img, 0, 0);
+  const r = L.etiqueta(await lerTexto(img));
+  try {
+    const { BrowserMultiFormatReader: Leitor, BarcodeFormat: F } = ZXingBrowser, z = new Leitor(); z.possibleFormats = [F.EAN_13, F.EAN_8, F.UPC_A];
+    const e = z.decodeFromCanvas(c).getText(); if (L.eanCerto(e)) r.ean = e;
+  } catch { /* sem código de barras legível na foto */ }
+  return r;
+}
+const tirarFoto = v => new Promise(ok => {
+  const c = document.createElement('canvas'), k = Math.min(1, 1920 / v.videoWidth);
+  c.width = v.videoWidth * k; c.height = v.videoHeight * k; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  c.toBlob(ok, 'image/jpeg', .85);
+});
+
 // ---- folha que sobe de baixo
 const folha = $('#folha');
 const fechar = () => { if (folha.open) folha.close(); };
@@ -153,17 +183,17 @@ function desenhar() {
 
 // ---- folhas
 function item(i, n) {
-  const novo = n === undefined; let mexeu = false, foto;
+  const novo = n === undefined; let mexeu = false, foto, ean = i.ean || '';
   abrir(`<h2>${novo ? 'Pôr no carrinho' : 'Mudar item'}</h2>${i.ean ? `<p>Código ${i.ean}</p>` : ''}
     <label>Produto<input name="nome" maxlength="120" value="${esc(i.nome || '')}" autocomplete="off" required></label>
     <div class="par"><label>Preço (R$)<input name="preco" inputmode="decimal" value="${i.preco ? emReais(i.preco) : ''}" required></label>
     <label>Quantidade ou kg<input name="qtd" inputmode="decimal" value="${String(i.qtd || 1).replace('.', ',')}" required></label></div>
     <details ${i.leve ? 'open' : ''}><summary>Tem promoção</summary><div class="par"><label>Leve<input name="leve" inputmode="numeric" placeholder="3" value="${i.leve || ''}"></label><label>Pague<input name="pague" inputmode="numeric" placeholder="2" value="${i.pague || ''}"></label></div></details>
-    <div id="foto"></div><div class="par"><button type="button" id="fotografar">${i.foto ? 'Trocar a foto da etiqueta' : 'Fotografar a etiqueta'}</button></div>
+    <div id="foto"></div><p id="leitura" role="status"></p><div class="par" id="achados"></div><div class="par"><button type="button" id="fotografar">${i.foto ? 'Trocar a foto da etiqueta' : 'Fotografar a etiqueta'}</button></div>
     <label>Setor<select name="setor">${S.ordem.map(s => `<option ${s === L.setor(i.nome || '', S.setores) ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
     <div id="antes">${antes(i)}</div>
     ${novo ? '' : `<button type="button" class="link perigo" data-a="apagarItem" data-n="${n}">Tirar do carrinho</button>`}`, async f => {
-    const x = { nome: f.nome.value.trim(), ean: i.ean || '', preco: L.centavos(f.preco.value), qtd: L.numero(f.qtd.value) };
+    const x = { nome: f.nome.value.trim(), ean, preco: L.centavos(f.preco.value), qtd: L.numero(f.qtd.value) };
     if (!x.nome || !x.preco || !x.qtd) return avisar('Confira o nome, o preço e a quantidade.');
     if (f.leve.value.trim() || f.pague.value.trim()) {
       x.leve = Number(f.leve.value); x.pague = Number(f.pague.value);
@@ -181,19 +211,36 @@ function item(i, n) {
   });
   const lugar = folha.querySelector('#foto'), botao = folha.querySelector('#fotografar');
   if (i.foto) fotos('readonly', o => o.get(i.foto)).then(b => { if (b && !foto && lugar.isConnected) mostrarFoto(lugar, b); }).catch(() => {});
+  const campo = k => folha.querySelector(`[name=${k}]`), leitura = folha.querySelector('#leitura'), achados = folha.querySelector('#achados');
+  // Só preenche o que está vazio ou que a própria leitura preencheu; o que a pessoa escreveu fica.
+  const preencher = (k, v) => { const c = campo(k); if (v && (!c.value || c.value === c.dataset.lido)) { c.value = c.dataset.lido = String(v); if (k === 'nome') c.oninput({ target: c }); } };
+  async function usarFoto(b) {
+    foto = b; mostrarFoto(lugar, b); botao.textContent = 'Tirar outra foto'; achados.replaceChildren();
+    leitura.textContent = 'Lendo a etiqueta... Na primeira vez demora mais, porque baixa o leitor (uns 15 MB).';
+    let r; const valendo = () => foto === b && leitura.isConnected;
+    try { r = await lerEtiqueta(b); } catch (e) { console.warn('etiqueta', e.message); if (valendo()) leitura.textContent = 'Não consegui ler a foto. Digite o preço ou tire outra.'; return; }
+    if (!valendo()) return;
+    preencher('nome', r.nome); preencher('preco', r.preco ? emReais(r.preco) : '');
+    if (r.leve) { preencher('leve', r.leve); preencher('pague', r.pague); folha.querySelector('details').open = true; }
+    leitura.textContent = r.preco ? 'Confira com a etiqueta antes de salvar.' : 'Não achei o preço na foto. Chegue mais perto e tire outra, ou digite.';
+    if (r.precos.some(p => emReais(p) !== campo('preco').value)) achados.replaceChildren(...r.precos.map(p => {
+      const x = document.createElement('button'); x.type = 'button'; x.textContent = L.reais(p);
+      x.onclick = () => { const c = campo('preco'); c.value = c.dataset.lido = emReais(p); }; return x;
+    }));
+    if (r.ean && !ean) { ean = r.ean; const nome = await nomeDoCodigo(ean); if (valendo()) preencher('nome', nome); }
+    if (valendo()) folha.querySelector('#antes').innerHTML = antes({ nome: campo('nome').value, ean });
+  }
   botao.onclick = async () => {
     const v = lugar.querySelector('video');
     if (v) {
       if (!v.videoWidth) return;
-      const c = document.createElement('canvas'), k = Math.min(1, 1280 / v.videoWidth);
-      c.width = v.videoWidth * k; c.height = v.videoHeight * k; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-      parar(); parar = () => {};
-      c.toBlob(b => { if (!b) return avisar('A foto não saiu. Tente de novo.'); foto = b; mostrarFoto(lugar, b); botao.textContent = 'Tirar outra foto'; }, 'image/jpeg', .8);
+      const b = await tirarFoto(v); parar(); parar = () => {};
+      if (b) usarFoto(b); else avisar('A foto não saiu. Tente de novo.');
       return;
     }
     const minha = vez; botao.disabled = true;
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 } } });
       const solta = () => s.getTracks().forEach(t => t.stop());
       if (minha !== vez) return solta();
       parar = solta;
@@ -205,34 +252,42 @@ function item(i, n) {
   const st = folha.querySelector('[name=setor]');
   st.onchange = () => { mexeu = true; };
   folha.querySelector('[name=nome]').oninput = e => { if (!mexeu) st.value = L.setor(e.target.value, S.setores); };
-  const c = folha.querySelector(i.nome ? '[name=preco]' : '[name=nome]'); c.focus();
+  if (i.fotoNova) usarFoto(i.fotoNova); else campo(i.nome ? 'preco' : 'nome').focus();
 }
 const antes = p => {
   const m = p.nome ? L.porMercado(S.compras, p).slice(0, 3) : [];
   return m.length ? `<h2>Você já pagou</h2><ul>${m.map(h => `<li><span class="nome">${esc(h.mercado)}<small>${dia(h.data)}</small></span><b>${L.reais(h.preco)}</b></li>`).join('')}</ul>` : '';
 };
 
-async function procurar(ean) {
+async function nomeDoCodigo(ean) {
   const meu = L.produtos(S.compras).concat(S.carrinho).find(p => p.ean === ean);
-  if (meu) return item({ nome: meu.nome, ean });
-  abrir(`<h2>Procurando o produto</h2><p>Código ${ean}</p>`);
-  const minha = vez; let nome = '';
+  if (meu) return meu.nome;
   try {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${ean}.json?fields=product_name,product_name_pt,brands,quantity`, { signal: AbortSignal.timeout(6000) });
     const p = r.ok ? (await r.json()).product : null;
-    if (p) nome = [p.product_name_pt || p.product_name, String(p.brands || '').split(',')[0], p.quantity].filter(Boolean).join(' ').slice(0, 120);
+    if (p) return [p.product_name_pt || p.product_name, String(p.brands || '').split(',')[0], p.quantity].filter(Boolean).join(' ').slice(0, 120);
   } catch { /* sem internet: a pessoa digita o nome */ }
+  return '';
+}
+async function procurar(ean) {
+  abrir(`<h2>Procurando o produto</h2><p>Código ${ean}</p>`);
+  const minha = vez, nome = await nomeDoCodigo(ean);
   if (minha !== vez) return; // fechou a folha enquanto procurava
   item({ nome, ean });
   if (!nome) avisar('Não achei este código. Escreva o nome uma vez e o app lembra.');
 }
 
 async function ler() {
-  abrir(`<h2>Ler código de barras</h2><p id="dica">Aponte a câmera para o código.</p><div class="mira"><video muted playsinline></video></div>
+  abrir(`<h2>Ler código de barras</h2><p id="dica">Aponte para o código de barras, ou fotografe a etiqueta para o app ler o nome e o preço.</p><div class="mira"><video muted playsinline></video></div>
+    <div class="par"><button type="button" class="forte" id="tirar">Fotografar a etiqueta</button></div>
     <label>Ou digite os números<input name="ean" inputmode="numeric" maxlength="14" autocomplete="off"></label>`, f => {
     const e = f.ean.value.trim();
     if (/^\d{8,14}$/.test(e)) procurar(e); else avisar('O código tem de 8 a 14 números.');
   });
+  folha.querySelector('#tirar').onclick = async () => {
+    const v = folha.querySelector('video'); if (!v?.videoWidth) return avisar('Espere a câmera abrir.');
+    const b = await tirarFoto(v); if (b) item({ fotoNova: b }); else avisar('A foto não saiu. Tente de novo.');
+  };
   camera(['EAN_13', 'EAN_8', 'UPC_A', 'UPC_E'], procurar);
 }
 
@@ -241,7 +296,7 @@ async function camera(tipos, aoLer) {
   try {
     const { BrowserMultiFormatReader: Leitor, BarcodeFormat: F } = ZXingBrowser;
     const leitor = new Leitor(); leitor.possibleFormats = tipos.map(t => F[t]);
-    const c = await leitor.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1280 } } }, folha.querySelector('video'), (r, _, ctl) => {
+    const c = await leitor.decodeFromConstraints({ video: { facingMode: 'environment', width: { ideal: 1920 } } }, folha.querySelector('video'), (r, _, ctl) => {
       if (!r || minha !== vez) return;
       ctl.stop(); if (navigator.vibrate) navigator.vibrate(60); aoLer(r.getText());
     });

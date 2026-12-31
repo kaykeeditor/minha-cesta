@@ -1,0 +1,2 @@
+ort.js e ort-wasm-simd-threaded.wasm: onnxruntime-web 1.31.1, Microsoft, licenca MIT.
+acha.onnx (PP-OCRv6 det tiny) e le.onnx (latin PP-OCRv5 rec mobile): PaddleOCR, PaddlePaddle, Apache 2.0, convertidos por RapidAI/RapidOCR (Apache 2.0).

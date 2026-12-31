@@ -109,6 +109,35 @@
     return d.getFullYear() === ano && d.getMonth() === mes;
   });
 
+  // ---- foto da etiqueta: do texto lido (linhas com posição e altura) para preço, nome e código
+  const eanCerto = e => /^\d{8}$|^\d{12,13}$/.test(e) && [...e].reverse().reduce((s, d, i) => s + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
+  const NAO_NOME = /pre[cç]o|varejo|atacado|unidade|partir|m[eé]dia|trib|\bc[oó]d\b|validade|oferta|cr[eé]d|\bcada\b|embalagem|%|r\$|\d\d\/\d\d/i;
+  const etiqueta = linhas => {
+    const pedaco = (a, b) => /^(r\$?s?)?\s?\d{1,4}[.,]?$/i.test(a.texto) && /^[.,]?\s?\d\d$/.test(b.texto) && b.x > a.x && b.a < a.a * 1.3 && b.a > a.a * .3
+      && b.x - b.l / 2 - a.x - a.l / 2 < a.a * .6 && Math.abs(b.y - a.y) < a.a * .6; // centavos separados do número grande
+    const todas = linhas.flatMap(a => [a, ...linhas.filter(b => b !== a && pedaco(a, b)).map(b => ({ ...a, texto: a.texto.replace(/[.,]$/, '') + ',' + b.texto.slice(-2) }))]);
+    const achados = todas.flatMap(l => /\bkg\b|\b100 ?g|litro|m[eé]dia|trib|%|\d\/\d/i.test(l.texto) ? [] :
+      [...l.texto.matchAll(/(?<![\d.,])(\d{1,4}|\d\.\d{3})\s?[.,]\s?(\d\d)(?![\d.,]?\d)/g)].map(m => ({ v: Number(m[1].replace('.', '') + m[2]), l })).filter(p => p.v));
+    const maior = Math.max(0, ...achados.map(p => p.l.a)), grandes = achados.filter(p => p.l.a > maior * .8), texto = linhas.map(l => l.texto).join(' ');
+    // Com atacado e varejo na mesma etiqueta, vale o preço de uma unidade, que é o mais alto.
+    const pacote = p => grandes.some(o => [2, 3, 4, 5, 6, 10, 12].some(n => o.v * n === p.v)); // total do pacote fechado
+    const certo = grandes.filter(p => !pacote(p)).sort((x, y) => /atacado|varejo|partir|leve/i.test(texto) ? y.v - x.v : y.l.a - x.l.a)[0];
+    const r = { preco: certo?.v || 0, precos: [...new Set([certo, ...achados.sort((x, y) => y.l.a - x.l.a)].filter(Boolean).map(p => p.v))].slice(0, 4), nome: '', ean: '' };
+    for (const l of linhas) for (const [e] of l.texto.replace(/(\d) (?=\d)/g, '$1').matchAll(/(?<!\d)\d{13}(?!\d)/g)) if (eanCerto(e)) r.ean = e;
+    const promo = texto.match(/leve\s*(\d{1,2})\D{0,12}?pague\s*(\d{1,2})/i);
+    if (promo && promoCerta(+promo[1], +promo[2])) { r.leve = +promo[1]; r.pague = +promo[2]; }
+    if (!certo) return r;
+    const c = certo.l, letras = l => (l.texto.match(/\p{L}/gu) || []).length, perto = l => Math.hypot(l.x - c.x, l.y - c.y) / c.a;
+    const bons = linhas.filter(l => l !== c && letras(l) > 4 && l.a < c.a * 1.1 && perto(l) < 9 && !NAO_NOME.test(l.texto));
+    const nota = l => Math.min(letras(l), 22) / (2 + perto(l)) * (/\p{Ll}{3}/u.test(l.texto) ? .4 : 1), // etiqueta é em maiúsculas; o resto costuma ser da embalagem
+      n = bons.sort((x, y) => nota(y) - nota(x))[0];
+    if (!n) return r;
+    const junto = linhas.filter(l => l === n || (l !== c && !NAO_NOME.test(l.texto) && letras(l) > 1 && l.texto.length > 2 && !/^u\s?n\b|[.,]\d\d$/i.test(l.texto) && Math.abs(l.y - n.y) < n.a * 1.5 && Math.abs(l.y - n.y) > n.a * .4
+      && l.a > n.a * .65 && l.a < n.a * 1.5 && Math.abs(l.x - n.x) < (l.l + n.l) / 2)); // o nome costuma ocupar duas linhas
+    r.nome = junto.sort((x, y) => x.y - y.y).slice(0, 3).map(l => l.texto).join(' ').slice(0, 120);
+    return r;
+  };
+
   // ---- lista compartilhada: cada item tem um id; "base" é o que o servidor tinha na última conversa
   const ID = /^i[0-9a-f]{12}$/, CODIGO = /^[0-9a-f]{32}$/;
   const itemLista = i => i && ID.test(i.id) && typeof i.nome === 'string' && i.nome.trim() && Number.isFinite(i.t)
@@ -167,6 +196,6 @@
     };
   };
 
-  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe };
+  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, etiqueta, eanCerto, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe };
   if (typeof module !== 'undefined') module.exports = L; else raiz.L = L;
 })(this);
