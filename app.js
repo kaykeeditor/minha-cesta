@@ -36,10 +36,22 @@ async function limparFotos() {
 }
 // Se os dados não carregaram, não dá para saber quais fotos ainda são usadas.
 if (carregou) limparFotos().catch(() => {});
-const mostrarFoto = (lugar, blob) => {
+const mostrarFoto = (lugar, blob, mini) => {
   const im = new Image(); im.alt = 'Foto da etiqueta'; im.className = 'foto';
   im.onload = im.onerror = () => URL.revokeObjectURL(im.src);
-  im.src = URL.createObjectURL(blob); lugar.replaceChildren(im);
+  im.src = URL.createObjectURL(blob);
+  if (!mini) return lugar.replaceChildren(im);
+  const q = document.createElement('button'); q.type = 'button'; q.className = 'quadro'; q.ariaLabel = 'Ver a foto maior';
+  q.onclick = () => q.classList.toggle('grande'); q.append(im); lugar.replaceChildren(q);
+};
+// Miniaturas do carrinho: pequenas de verdade, para não pesar com muitas fotos.
+const minis = new Map();
+const miniatura = id => {
+  if (!minis.has(id)) minis.set(id, fotos('readonly', o => o.get(id)).then(async b => {
+    const m = await createImageBitmap(b), c = document.createElement('canvas'), l = Math.min(m.width, m.height); c.width = c.height = 144;
+    c.getContext('2d').drawImage(m, (m.width - l) / 2, (m.height - l) / 2, l, l, 0, 0, 144, 144); m.close(); return c.toDataURL('image/jpeg', .7);
+  }));
+  return minis.get(id);
 };
 
 // ---- leitura da etiqueta: outro processo (leitor.js) acha o texto, tudo no aparelho
@@ -67,8 +79,9 @@ async function lerEtiqueta(foto) {
   return r;
 }
 const tirarFoto = v => new Promise(ok => {
-  const c = document.createElement('canvas'), k = Math.min(1, 1920 / v.videoWidth);
-  c.width = v.videoWidth * k; c.height = v.videoHeight * k; c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  // Só a parte que aparece na tela: a imagem da câmera é mais alta que o quadro.
+  const c = document.createElement('canvas'), W = v.videoWidth, H = v.videoHeight, f = v.clientWidth / v.clientHeight || W / H;
+  c.width = Math.min(W, H * f); c.height = Math.min(H, W / f); c.getContext('2d').drawImage(v, (c.width - W) / 2, (c.height - H) / 2);
   c.toBlob(ok, 'image/jpeg', .85);
 });
 
@@ -127,7 +140,7 @@ const telas = {
       <div class="par"><button class="forte" data-a="ler">Ler código</button><button data-a="digitar">Digitar item</button></div>
       <div class="par"><button data-a="ajustar">Mercado e limite</button><button data-a="compensa">Qual compensa?</button></div>
       ${tem ? `<button class="rumo" data-aba="lista">${pegos === tem ? 'Você pegou tudo da lista' : `Da lista, ${tem - pegos === 1 ? 'falta 1 item' : `faltam ${tem - pegos} itens`}`}<progress max="${tem}" value="${pegos}" aria-label="Itens da lista já pegos"></progress></button>` : ''}
-      ${S.carrinho.length ? `<ul>${S.carrinho.map((i, n) => `<li><button class="nome" data-a="editar" data-n="${n}">${esc(i.nome)}<small>${conta(i)}</small>${comparar(i)}</button><b>${L.reais(L.total([i]))}</b></li>`).join('')}</ul>
+      ${S.carrinho.length ? `<ul>${S.carrinho.map((i, n) => `<li>${i.foto ? `<img class="mini" alt="" data-foto="${i.foto}" data-a="editar" data-n="${n}">` : ''}<button class="nome" data-a="editar" data-n="${n}">${esc(i.nome)}<small>${conta(i)}</small>${comparar(i)}</button><b>${L.reais(L.total([i]))}</b></li>`).join('')}</ul>
       <div class="par"><button class="forte" data-a="fecharCompra">Fechar a compra</button></div>` : '<p class="vazio">Leia o código do primeiro produto ou digite o nome dele.</p>'}`;
   },
   precos() {
@@ -179,6 +192,7 @@ function desenhar() {
   if (mudou) tela.className = nomes.indexOf(aba) < nomes.indexOf(desenhada) ? 'entra volta' : 'entra';
   else if (novoItem) for (const l of tela.querySelectorAll('li')) if (l.querySelector('.nome')?.firstChild.textContent === novoItem) l.classList.add('chegou');
   desenhada = aba; novoItem = null;
+  for (const im of tela.querySelectorAll('img[data-foto]')) miniatura(im.dataset.foto).then(u => { im.src = u; }, () => im.remove());
   const q = $('#quantos'); q.textContent = S.carrinho.length || ''; q.ariaLabel = S.carrinho.length ? `${S.carrinho.length} no carrinho` : '';
   $('#abas').style.setProperty('--n', [0, 1, 3, 4][nomes.indexOf(aba)]);
   contar(tela.querySelector('.total'));
@@ -187,7 +201,7 @@ function desenhar() {
 
 // ---- folhas
 function item(i, n) {
-  const novo = n === undefined; let mexeu = false, foto, ean = i.ean || '', escolheu = !!i.daLista;
+  const novo = n === undefined; let mexeu = false, foto, ean = i.ean || '', escolheu = !!i.daLista, posto = novo ? null : S.carrinho[n], marcado, idFoto = i.foto, guardada;
   const faltam = novo ? S.lista.filter(p => !p.ok || p === i.daLista) : [];
   abrir(`<h2>${novo ? 'Pôr no carrinho' : 'Mudar item'}</h2>${i.ean ? `<p>Código ${i.ean}</p>` : ''}
     <label>Produto<input name="nome" maxlength="120" value="${esc(i.nome || '')}" autocomplete="off" required></label>
@@ -195,46 +209,63 @@ function item(i, n) {
     <div class="par"><label>Preço (R$)<input name="preco" inputmode="decimal" value="${i.preco ? emReais(i.preco) : ''}" required></label>
     <label>Quantidade ou kg<input name="qtd" inputmode="decimal" value="${String(i.qtd || 1).replace('.', ',')}" required></label></div>
     <details ${i.leve ? 'open' : ''}><summary>Tem promoção</summary><div class="par"><label>Leve<input name="leve" inputmode="numeric" placeholder="3" value="${i.leve || ''}"></label><label>Pague<input name="pague" inputmode="numeric" placeholder="2" value="${i.pague || ''}"></label></div></details>
-    <div id="foto"></div><p id="leitura" role="status"></p><div class="par" id="achados"></div><div class="par"><button type="button" id="fotografar">${i.foto ? 'Trocar a foto da etiqueta' : 'Fotografar a etiqueta'}</button></div>
+    <div class="lida"><div id="foto"></div><p id="leitura" role="status"></p></div><div class="par" id="achados"></div><div class="par"><button type="button" id="fotografar">${i.foto ? 'Trocar a foto da etiqueta' : 'Fotografar a etiqueta'}</button></div>
     <label>Setor<select name="setor">${S.ordem.map(s => `<option ${s === L.setor(i.nome || '', S.setores) ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
     <div id="antes">${antes(i)}</div>
-    ${novo ? '' : `<button type="button" class="link perigo" data-a="apagarItem" data-n="${n}">Tirar do carrinho</button>`}`, async f => {
+    <button type="button" class="link perigo" id="tirarItem" ${novo ? 'hidden' : ''}>Tirar do carrinho</button>`, async () => { if (await gravar()) { fechar(); guardar(); } });
+  const forma = folha.firstChild, f = forma.elements;
+  // Põe ou atualiza no carrinho. Depois da foto roda sozinho a cada mudança (quieto), para a soma andar na hora.
+  async function gravar(quieto) {
+    const erro = m => { if (!quieto) avisar(m); return false; };
+    if (foto && guardada !== foto) {
+      const id = crypto.randomUUID(); guardada = foto; // evita guardar duas vezes
+      try { await fotos('readwrite', o => o.put(foto, id)); idFoto = id; } catch { avisar('O item entrou, mas não consegui guardar a foto.'); }
+    }
     const x = { nome: f.nome.value.trim(), ean, preco: L.centavos(f.preco.value), qtd: L.numero(f.qtd.value) };
-    if (!x.nome || !x.preco || !x.qtd) return avisar('Confira o nome, o preço e a quantidade.');
+    if (!x.nome || !x.preco || !x.qtd) return erro('Confira o nome, o preço e a quantidade.');
     if (f.leve.value.trim() || f.pague.value.trim()) {
       x.leve = Number(f.leve.value); x.pague = Number(f.pague.value);
-      if (!L.promoCerta(x.leve, x.pague)) return avisar('Na promoção, o "leve" precisa ser maior que o "pague".');
+      if (!L.promoCerta(x.leve, x.pague)) return erro('Na promoção, o "leve" precisa ser maior que o "pague".');
     }
-    if (i.foto) x.foto = i.foto;
-    if (foto) {
-      const id = crypto.randomUUID(), b = foto; foto = null; // evita salvar duas vezes com dois toques
-      try { await fotos('readwrite', o => o.put(b, id)); x.foto = id; } catch { avisar('O item entrou, mas não consegui guardar a foto.'); }
-    }
+    if (idFoto) x.foto = idFoto;
     if (mexeu) S.setores[L.limpo(x.nome)] = f.setor.value;
-    if (novo) S.carrinho.unshift(x); else S.carrinho[n] = x;
+    const onde = S.carrinho.indexOf(posto); if (onde < 0) S.carrinho.unshift(x); else S.carrinho[onde] = x;
+    posto = x;
     const base = novo ? faltam[f.lista?.value || -1] : null; // a lista pode ter sido trocada pela compartilhada enquanto a folha estava aberta
-    const l = S.lista.find(p => base ? p === base || (p.id && p.id === base.id) : !novo && L.mesmo(p, x)); if (l) l.ok = true;
-    aba = 'carrinho'; novoItem = x.nome; fechar(); guardar();
-  });
+    const l = S.lista.find(p => base ? p === base || (p.id && p.id === base.id) : !novo && L.mesmo(p, x));
+    if (marcado && marcado !== base) desmarcar();
+    if (l) l.ok = true; if (novo) marcado = base;
+    aba = 'carrinho'; if (onde < 0) novoItem = x.nome;
+    return true;
+  }
+  const desmarcar = () => { const l = S.lista.find(p => p === marcado || (p.id && p.id === marcado.id)); if (l) l.ok = false; };
+  const jaPor = async () => {
+    if (!novo || !await gravar(true) || !forma.isConnected) return;
+    guardar(); forma.querySelector('.forte').textContent = 'Pronto'; folha.querySelector('#tirarItem').hidden = false;
+    leitura.textContent = `Já somou no carrinho: ${L.reais(L.total([posto]))}. Se o preço estiver errado, corrija aqui.`;
+  };
+  forma.onchange = () => { if (novo && posto) jaPor(); };
+  folha.querySelector('#tirarItem').onclick = () => { S.carrinho = S.carrinho.filter(p => p !== posto); if (marcado) desmarcar(); fechar(); guardar(); };
   const lugar = folha.querySelector('#foto'), botao = folha.querySelector('#fotografar');
-  if (i.foto) fotos('readonly', o => o.get(i.foto)).then(b => { if (b && !foto && lugar.isConnected) mostrarFoto(lugar, b); }).catch(() => {});
+  if (i.foto) fotos('readonly', o => o.get(i.foto)).then(b => { if (b && !foto && lugar.isConnected) mostrarFoto(lugar, b, true); }).catch(() => {});
   const campo = k => folha.querySelector(`[name=${k}]`), leitura = folha.querySelector('#leitura'), achados = folha.querySelector('#achados');
   // Só preenche o que está vazio ou que a própria leitura preencheu; o que a pessoa escreveu fica.
   const preencher = (k, v) => { const c = campo(k); if (v && (!c.value || c.value === c.dataset.lido)) { c.value = c.dataset.lido = String(v); if (k === 'nome') c.oninput(); } };
   async function usarFoto(b) {
-    foto = b; mostrarFoto(lugar, b); botao.textContent = 'Tirar outra foto'; achados.replaceChildren();
+    foto = b; mostrarFoto(lugar, b, true); botao.textContent = 'Tirar outra foto'; achados.replaceChildren();
     leitura.textContent = 'Lendo a etiqueta... Na primeira vez demora mais, porque baixa o leitor (uns 13 MB).';
     let r; const valendo = () => foto === b && leitura.isConnected;
     try { r = await lerEtiqueta(b); } catch (e) { console.warn('etiqueta', e.message); if (valendo()) leitura.textContent = 'Não consegui ler a foto. Digite o preço ou tire outra.'; return; }
     if (!valendo()) return;
     preencher('nome', r.nome); preencher('preco', r.preco ? emReais(r.preco) : '');
     if (r.leve) { preencher('leve', r.leve); preencher('pague', r.pague); folha.querySelector('details').open = true; }
-    leitura.textContent = r.preco ? 'Confira com a etiqueta antes de salvar.' : 'Não achei o preço na foto. Chegue mais perto e tire outra, ou digite.';
+    leitura.textContent = r.preco ? 'Confira com a etiqueta e toque em Salvar.' : 'Não achei o preço na foto. Chegue mais perto e tire outra, ou digite.';
     if (r.precos.some(p => emReais(p) !== campo('preco').value)) achados.replaceChildren(...r.precos.map(p => {
       const x = document.createElement('button'); x.type = 'button'; x.textContent = L.reais(p);
-      x.onclick = () => { const c = campo('preco'); c.value = c.dataset.lido = emReais(p); }; return x;
+      x.onclick = () => { const c = campo('preco'); c.value = c.dataset.lido = emReais(p); if (posto) jaPor(); }; return x;
     }));
-    if (r.ean && !ean) { ean = r.ean; const nome = await nomeDoCodigo(ean); if (valendo()) preencher('nome', nome); }
+    if (r.preco) await jaPor();
+    if (r.ean && !ean) { ean = r.ean; const nome = await nomeDoCodigo(ean); if (valendo() && nome) { preencher('nome', nome); await jaPor(); } }
     if (valendo()) folha.querySelector('#antes').innerHTML = antes({ nome: campo('nome').value, ean });
   }
   botao.onclick = async () => {
@@ -335,14 +366,14 @@ let contato = 'ligando', conversando = false, denovo = false, espera;
 const aleatorio = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 const darIds = () => S.lista.forEach((i, n) => { if (!i.id) { i.id = 'i' + aleatorio(6); i.t = Date.now() + n; } });
 const pedir = (codigo, filtro = '', opcoes = {}) => fetch(SERVIDOR + codigo + filtro, { cache: 'no-store', signal: AbortSignal.timeout(10000), ...opcoes });
-const logo = () => { clearTimeout(espera); espera = setTimeout(conversar, 250); };
+const logo = () => { clearTimeout(espera); espera = setTimeout(conversar, 80); };
 const largar = t => { S.comp = undefined; salvar(); redesenharLista(); avisar(t); };
 
 async function conversar() {
   if (!S.comp) return;
   if (conversando) { denovo = true; return; }
   conversando = true;
-  const comp = S.comp;
+  const comp = S.comp, era = JSON.stringify([comp, S.lista]);
   try {
     darIds();
     comp.eu ||= 'a' + aleatorio(6);
@@ -371,7 +402,7 @@ async function conversar() {
     const outroTotal = JSON.stringify(totais) !== JSON.stringify(comp.totais || {});
     comp.base = remoto; comp.totais = totais; contato = 'certo';
     if (mudou) S.lista = nova;
-    salvar();
+    if (JSON.stringify([comp, S.lista]) !== era) salvar();
     if (mudou || outroTotal) redesenharLista();
   } catch { contato = 'semrede'; }
   finally {
@@ -389,7 +420,8 @@ function redesenharLista() {
   if (novo && texto !== undefined) { novo.value = texto; if (foco) novo.focus(); }
   if (d && abertos) d.open = true;
 }
-setInterval(() => { if (S.comp && !document.hidden) conversar(); }, 4000);
+// shortcut: o plano grátis dá 50 mil leituras por dia (umas 13 horas de tela aberta somando os aparelhos); passar para escuta contínua se faltar.
+setInterval(() => { if (S.comp && !document.hidden && !conversando) conversar(); }, 1000);
 addEventListener('online', logo);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) logo(); });
 
@@ -454,7 +486,6 @@ Object.assign(acoes, {
   pegar: d => item({ ...S.lista[d.n], daLista: S.lista[d.n] }),
   repor: d => { S.lista.push({ nome: d.nome, ean: d.ean, ok: false }); guardar(); },
   editar: d => item(S.carrinho[d.n], Number(d.n)),
-  apagarItem: d => { S.carrinho.splice(d.n, 1); fechar(); guardar(); },
   ajustar: () => abrir(`<h2>Mercado e limite</h2><label>Em que mercado você está?<input name="m" list="ms" maxlength="60" value="${esc(S.mercado)}" autocomplete="off"></label>${nomesMercado()}
     <label>Limite de gasto (R$)<input name="l" inputmode="decimal" placeholder="Deixe vazio para não ter limite" value="${S.limite ? (S.limite / 100).toFixed(2).replace('.', ',') : ''}"></label>`, f => {
     const l = L.centavos(f.l.value);
