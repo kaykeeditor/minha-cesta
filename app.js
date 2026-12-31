@@ -1,4 +1,4 @@
-const CHAVE = 'minha-cesta', $ = s => document.querySelector(s);
+const VERSAO = '1.10', CHAVE = 'minha-cesta', $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const VAZIO = { mercado: '', limite: 0, ordem: L.ordemCerta(), setores: {}, lista: [], carrinho: [], extra: 0, compras: [] };
 let carregou = true, S = VAZIO, aba = 'inicio', desenhada, novoItem, totalVisto = {}, aviso, acoes = {}, parar = () => {}, vez = 0;
@@ -120,10 +120,9 @@ const estado = () => {
 };
 const ligacao = () => { if (!S.comp) return ''; const [cor, t] = estado(); return `<button class="junta" data-a="gente"><i class="${cor}"></i>Lista compartilhada<small id="contato">${t}</small></button>`; };
 const vista = () => JSON.stringify([L.somarJuntos(0, S.comp, Date.now()), L.conectados(sinais, Date.now())]);
-const juntos = () => {
-  const j = L.somarJuntos(L.total(S.carrinho), S.comp, Date.now());
-  return j ? `<div class="juntos"><span>Vocês juntos</span><b>${L.reais(j.soma)}</b><small>Você ${L.reais(j.meu)}${j.outros.map((v, n) => ` + ${j.outros.length > 1 ? `aparelho ${n + 2}` : 'outro aparelho'} ${L.reais(v)}`).join('')}</small></div>` : '';
-};
+const somados = () => L.somarJuntos(L.total(S.carrinho), S.comp, Date.now());
+const partes = j => `Você ${L.reais(j.meu)}${j.outros.map((v, n) => ` + ${j.outros.length > 1 ? `aparelho ${n + 2}` : 'outro aparelho'} ${L.reais(v)}`).join('')}`;
+const juntos = () => { const j = somados(); return j ? `<div class="juntos"><span>Carrinho de vocês juntos</span><b>${L.reais(j.soma)}</b><small>${partes(j)}</small></div>` : ''; };
 const telas = {
   lista() {
     const falta = S.lista.filter(i => !i.ok), pegos = S.lista.map((i, n) => ({ i, n })).filter(x => x.i.ok), est = L.estimar(S.compras, falta), onde = L.listaPorMercado(S.compras, falta);
@@ -140,10 +139,10 @@ const telas = {
       ${onde.length ? `<h2>Quanto a lista daria</h2><p>Pelos últimos preços que você pagou.</p><ul>${onde.map(m => `<li><span class="nome">${esc(m.mercado)}<small>${m.itens} de ${falta.length} itens com preço</small></span><b>${L.reais(m.soma)}</b></li>`).join('')}</ul>` : ''}`;
   },
   carrinho() {
-    const t = L.total(S.carrinho), passou = S.limite && t > S.limite, tem = S.lista.length, pegos = S.lista.filter(i => i.ok).length;
+    const j = somados(), t = j ? j.soma : L.total(S.carrinho), passou = S.limite && t > S.limite, tem = S.lista.length, pegos = S.lista.filter(i => i.ok).length;
     return `<h1>Carrinho</h1>
-      <div class="visor ${passou ? 'passou' : ''}"><p>${esc(S.mercado || 'Mercado não escolhido')}</p><div class="total">${L.reais(t)}</div>
-      ${S.limite ? `<p>${passou ? `Passou ${L.reais(t - S.limite)} do limite` : `Ainda cabem ${L.reais(S.limite - t)}`}</p><progress max="${S.limite}" value="${Math.min(t, S.limite)}" aria-label="Uso do limite"></progress>` : ''}</div>${ligacao()}${juntos()}
+      <div class="visor ${passou ? 'passou' : ''}"><p>${j ? 'Vocês juntos' : esc(S.mercado || 'Mercado não escolhido')}</p><div class="total">${L.reais(t)}</div>${j ? `<p class="partes">${partes(j)}</p>` : ''}
+      ${S.limite ? `<p>${passou ? `Passou ${L.reais(t - S.limite)} do limite` : `Ainda cabem ${L.reais(S.limite - t)}`}</p><progress max="${S.limite}" value="${Math.min(t, S.limite)}" aria-label="Uso do limite"></progress>` : ''}</div>${ligacao()}
       <div class="par"><button class="forte" data-a="ler">Ler código</button><button data-a="digitar">Digitar item</button></div>
       <div class="par"><button data-a="ajustar">Mercado e limite</button><button data-a="compensa">Qual compensa?</button></div>
       ${tem ? `<button class="rumo" data-aba="lista">${pegos === tem ? 'Você pegou tudo da lista' : `Da lista, ${tem - pegos === 1 ? 'falta 1 item' : `faltam ${tem - pegos} itens`}`}<progress max="${tem}" value="${pegos}" aria-label="Itens da lista já pegos"></progress></button>` : ''}
@@ -175,13 +174,13 @@ const telas = {
       <h2>Compras guardadas</h2>
       ${S.compras.length ? [...meses].map(([m, xs]) => `<p class="mes"><span>${m}</span><span>${L.reais(soma(xs.map(x => x.c)))}</span></p><ul>${xs.map(({ c, n }) => `<li><button class="nome" data-a="verCompra" data-n="${n}">${esc(c.mercado)}<small>${dia(c.data)}, ${c.itens.length} ${c.itens.length === 1 ? 'item' : 'itens'}</small></button><b>${L.reais(pago(c))}</b></li>`).join('')}</ul>`).join('') : '<p class="vazio">Nenhuma compra fechada ainda.</p>'}
       <h2>Cópia de segurança</h2><p>Tudo fica só neste aparelho. Guarde uma cópia antes de trocar de celular. As fotos das etiquetas não entram na cópia e somem depois de 60 dias.</p>
-      <div class="par"><button data-a="salvarCopia">Salvar cópia</button><button data-a="abrirCopia">Abrir cópia</button></div><input type="file" id="arquivo" accept=".json,application/json" hidden>`;
+      <div class="par"><button data-a="salvarCopia">Salvar cópia</button><button data-a="abrirCopia">Abrir cópia</button></div><input type="file" id="arquivo" accept=".json,application/json" hidden><p class="versao">Versão ${VERSAO}</p>`;
   }
 };
 // O total corre do valor antigo até o novo.
 function contar(el) {
   if (!el) return;
-  const fim = el.textContent, v = aba === 'carrinho' ? L.total(S.carrinho) : L.centavos(fim) || 0, de = totalVisto[aba] ?? v, t0 = performance.now();
+  const fim = el.textContent, v = aba === 'carrinho' ? somados()?.soma ?? L.total(S.carrinho) : L.centavos(fim) || 0, de = totalVisto[aba] ?? v, t0 = performance.now();
   totalVisto[aba] = v;
   if (de === v || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const passo = t => {
@@ -629,7 +628,12 @@ document.addEventListener('change', async e => {
 });
 desenhar();
 if (!window.Celular && location.protocol === 'https:') {
-  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  // Versão nova entra sozinha, mas nunca no meio de um produto sendo anotado.
+  const sw = navigator.serviceWorker, tinha = sw?.controller; let nova = false;
+  const trocar = () => { if (nova && !folha.open && !/^(INPUT|SELECT)$/.test(document.activeElement.tagName)) { nova = false; location.reload(); } };
+  sw?.addEventListener('controllerchange', () => { nova = !!tinha; trocar(); });
+  folha.addEventListener('close', () => setTimeout(trocar, 300));
+  sw?.register('sw.js').then(g => document.addEventListener('visibilitychange', () => { if (!document.hidden) { trocar(); g.update().catch(() => {}); } })).catch(() => {});
   navigator.storage?.persist?.();
 }
 function lerConvite() {

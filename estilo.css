@@ -120,3 +120,4 @@ dialog:focus{outline:0}
 .quadro{display:block;width:72px;height:72px;min-height:0;padding:0;overflow:hidden}.quadro .foto{width:100%;height:100%;object-fit:cover;margin:0;border-radius:0}
 .quadro.grande{width:100%;height:auto}
 .mini{width:48px;height:48px;flex:none;object-fit:cover;border-radius:8px;background:var(--linha);cursor:pointer}
+.visor .partes{color:#fff;font-weight:600}.versao{color:var(--fraco);font-size:14px;text-align:center}
