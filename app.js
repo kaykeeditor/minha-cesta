@@ -183,9 +183,11 @@ function desenhar() {
 
 // ---- folhas
 function item(i, n) {
-  const novo = n === undefined; let mexeu = false, foto, ean = i.ean || '';
+  const novo = n === undefined; let mexeu = false, foto, ean = i.ean || '', escolheu = !!i.daLista;
+  const faltam = novo ? S.lista.filter(p => !p.ok || p === i.daLista) : [];
   abrir(`<h2>${novo ? 'Pôr no carrinho' : 'Mudar item'}</h2>${i.ean ? `<p>Código ${i.ean}</p>` : ''}
     <label>Produto<input name="nome" maxlength="120" value="${esc(i.nome || '')}" autocomplete="off" required></label>
+    ${faltam.length ? `<label>Item da sua lista<select name="lista"><option value="">Não está na lista</option>${faltam.map((p, k) => `<option value="${k}" ${p === i.daLista ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>` : ''}
     <div class="par"><label>Preço (R$)<input name="preco" inputmode="decimal" value="${i.preco ? emReais(i.preco) : ''}" required></label>
     <label>Quantidade ou kg<input name="qtd" inputmode="decimal" value="${String(i.qtd || 1).replace('.', ',')}" required></label></div>
     <details ${i.leve ? 'open' : ''}><summary>Tem promoção</summary><div class="par"><label>Leve<input name="leve" inputmode="numeric" placeholder="3" value="${i.leve || ''}"></label><label>Pague<input name="pague" inputmode="numeric" placeholder="2" value="${i.pague || ''}"></label></div></details>
@@ -206,17 +208,18 @@ function item(i, n) {
     }
     if (mexeu) S.setores[L.limpo(x.nome)] = f.setor.value;
     if (novo) S.carrinho.unshift(x); else S.carrinho[n] = x;
-    const l = S.lista.find(p => p === i.daLista || (p.id && p.id === i.id) || L.mesmo(p, x)); if (l) l.ok = true;
+    const base = novo ? faltam[f.lista?.value || -1] : null; // a lista pode ter sido trocada pela compartilhada enquanto a folha estava aberta
+    const l = S.lista.find(p => base ? p === base || (p.id && p.id === base.id) : !novo && L.mesmo(p, x)); if (l) l.ok = true;
     aba = 'carrinho'; novoItem = x.nome; fechar(); guardar();
   });
   const lugar = folha.querySelector('#foto'), botao = folha.querySelector('#fotografar');
   if (i.foto) fotos('readonly', o => o.get(i.foto)).then(b => { if (b && !foto && lugar.isConnected) mostrarFoto(lugar, b); }).catch(() => {});
   const campo = k => folha.querySelector(`[name=${k}]`), leitura = folha.querySelector('#leitura'), achados = folha.querySelector('#achados');
   // Só preenche o que está vazio ou que a própria leitura preencheu; o que a pessoa escreveu fica.
-  const preencher = (k, v) => { const c = campo(k); if (v && (!c.value || c.value === c.dataset.lido)) { c.value = c.dataset.lido = String(v); if (k === 'nome') c.oninput({ target: c }); } };
+  const preencher = (k, v) => { const c = campo(k); if (v && (!c.value || c.value === c.dataset.lido)) { c.value = c.dataset.lido = String(v); if (k === 'nome') c.oninput(); } };
   async function usarFoto(b) {
     foto = b; mostrarFoto(lugar, b); botao.textContent = 'Tirar outra foto'; achados.replaceChildren();
-    leitura.textContent = 'Lendo a etiqueta... Na primeira vez demora mais, porque baixa o leitor (uns 15 MB).';
+    leitura.textContent = 'Lendo a etiqueta... Na primeira vez demora mais, porque baixa o leitor (uns 13 MB).';
     let r; const valendo = () => foto === b && leitura.isConnected;
     try { r = await lerEtiqueta(b); } catch (e) { console.warn('etiqueta', e.message); if (valendo()) leitura.textContent = 'Não consegui ler a foto. Digite o preço ou tire outra.'; return; }
     if (!valendo()) return;
@@ -251,7 +254,16 @@ function item(i, n) {
   };
   const st = folha.querySelector('[name=setor]');
   st.onchange = () => { mexeu = true; };
-  folha.querySelector('[name=nome]').oninput = e => { if (!mexeu) st.value = L.setor(e.target.value, S.setores); };
+  const sl = campo('lista'); if (sl) sl.onchange = () => { escolheu = true; };
+  const combinar = () => {
+    const nome = campo('nome').value;
+    if (sl && !escolheu) { const l = L.naLista({ nome, ean }, faltam, S.setores); sl.value = l ? faltam.indexOf(l) : ''; }
+    if (mexeu) return;
+    st.value = L.setor(nome, S.setores);
+    if (st.value === 'Outros' && sl?.value) st.value = L.setor(faltam[sl.value].nome, S.setores);
+  };
+  campo('nome').oninput = combinar; combinar();
+  if (i.daLista) campo('nome').dataset.lido = i.nome; // o nome da lista é só a base: a etiqueta pode completar
   if (i.fotoNova) usarFoto(i.fotoNova); else campo(i.nome ? 'preco' : 'nome').focus();
 }
 const antes = p => {

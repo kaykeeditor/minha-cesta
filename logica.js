@@ -109,6 +109,22 @@
     return d.getFullYear() === ano && d.getMonth() === mes;
   });
 
+  // Acha na lista o item que combina com o nome completo do produto: "arroz integral" e "ARROZ PRATO FINO INT 1kg".
+  const palavras = s => limpo(s).replace(/\d+[a-z]*/g, ' ').split(/[^a-z]+/).filter(p => p.length > 1 && !['de', 'da', 'do', 'das', 'dos', 'com', 'sem', 'em', 'para', 'kg', 'un', 'ml', 'lt', 'pct'].includes(p));
+  const naLista = (x, lista, corrigidos) => {
+    const P = palavras(x.nome), junto = P.join(''), sx = setor(x.nome, corrigidos); let melhor = null, nota = 0;
+    const bate = (l, p, n) => l === p || l + 's' === p || p + 's' === l || l + 'es' === p || p + 'es' === l || (l.length > 4 && p.startsWith(l)) || (p.length >= n && l.startsWith(p)); // etiqueta abrevia e gruda
+    for (const i of lista) {
+      if (mesmo(i, x)) return i;
+      const Q = palavras(i.nome), si = setor(i.nome, corrigidos), colado = Q.join('');
+      if (!Q.length || (sx !== si && sx !== 'Outros' && si !== 'Outros')) continue;
+      if (P.some(p => /^(creme|cond|coco)/.test(p) && !Q.some(q => q.slice(0, 4) === p.slice(0, 4)))) continue; // creme de leite e leite condensado não são leite
+      const n = colado.length > 5 && junto.includes(colado) ? Q.length : P.some(p => bate(Q[0], p, 4)) ? Q.filter((q, k) => P.some(p => bate(q, p, k ? 3 : 4))).length : 0;
+      if (n / Q.length >= .5 && n + n / Q.length > nota) { nota = n + n / Q.length; melhor = i; }
+    }
+    return melhor;
+  };
+
   // ---- foto da etiqueta: do texto lido (linhas com posição e altura) para preço, nome e código
   const eanCerto = e => /^\d{8}$|^\d{12,13}$/.test(e) && [...e].reverse().reduce((s, d, i) => s + d * (i % 2 ? 3 : 1), 0) % 10 === 0;
   const NAO_NOME = /pre[cç]o|varejo|atacado|unidade|partir|m[eé]dia|trib|\bc[oó]d\b|validade|oferta|cr[eé]d|\bcada\b|embalagem|%|r\$|\d\d\/\d\d/i;
@@ -196,6 +212,6 @@
     };
   };
 
-  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, etiqueta, eanCerto, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe };
+  const L = { centavos, numero, reais, limpo, mesmo, total, promoCerta, conferir, historico, porMercado, listaPorMercado, estimar, produtos, acabando, altas, SETORES, setor, ordemCerta, linkCupom, doMes, lerCopia, etiqueta, eanCerto, naLista, mudancas, aplicar, emOrdem, paraServidor, doServidor, codigoDe };
   if (typeof module !== 'undefined') module.exports = L; else raiz.L = L;
 })(this);
